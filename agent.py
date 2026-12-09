@@ -1,5 +1,6 @@
 import datetime
 import json
+import logging
 import os
 
 from dotenv import load_dotenv
@@ -9,6 +10,9 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from tools import calculate_travel_budget
 
 load_dotenv()
+
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO)
 
 SYSTEM_PROMPT = """You are an AI Travel Planning Agent. Create realistic, helpful,
 personalized travel plans. Your answer must include a day-by-day itinerary,
@@ -74,10 +78,10 @@ def generate_travel_plan(destination: str, days: int, budget: float,
         for call in response.tool_calls:
             if call["name"] != "calculate_travel_budget":
                 raise RuntimeError(f"Unexpected tool: {call['name']}")
-            print("AGENT TOOL CALLED:", call["name"])
-            print("TOOL ARGS:", call["args"])
+            logger.info("Agent tool called: %s", call["name"])
+            logger.info("Tool args: %s", call["args"])
             result = calculate_travel_budget.invoke(call["args"])
-            print("TOOL RESULT:", result)
+            logger.info("Tool result: %s", result)
             messages.append(ToolMessage(
                 content=json.dumps(result), tool_call_id=call["id"]
             ))
