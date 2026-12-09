@@ -7,16 +7,47 @@ from links import booking_hotels_link, google_flights_link
 
 st.set_page_config(page_title="AI Travel Planning Agent", page_icon="✈️", layout="wide")
 
+st.markdown(
+    """
+    <style>
+    .block-container { padding-top: 2.5rem; max-width: 900px; }
+    h1, h2, h3 { font-weight: 700; }
+    .hero { text-align: center; padding: 3rem 1rem 1rem 1rem; }
+    .hero .emoji { font-size: 3.5rem; }
+    .hero h1 { font-size: 2.6rem; margin: 0.5rem 0 0.25rem 0; }
+    .hero p { font-size: 1.1rem; color: #4A5568; max-width: 560px; margin: 0 auto; }
+    .pill-row { display:flex; gap:0.5rem; justify-content:center; margin: 1.25rem 0 2rem 0; flex-wrap: wrap; }
+    .pill { background:#F2ECE0; color:#14213D; padding:0.35rem 0.9rem; border-radius:999px; font-size:0.85rem; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 if "started" not in st.session_state:
     st.session_state.started = False
 
 if not st.session_state.started:
-    st.title("✈️ AI Travel Planning Agent")
-    st.write("Your personal AI-powered travel assistant.")
-    st.write("Create a customized itinerary with an estimated travel budget.")
-    if st.button("Start Planning", type="primary"):
-        st.session_state.started = True
-        st.rerun()
+    st.markdown(
+        """
+        <div class="hero">
+            <div class="emoji">✈️</div>
+            <h1>AI Travel Planning Agent</h1>
+            <p>Your personal AI-powered travel assistant — a custom itinerary
+            and budget in seconds.</p>
+        </div>
+        <div class="pill-row">
+            <span class="pill">🗺️ Personalized itinerary</span>
+            <span class="pill">💶 Itemized budget</span>
+            <span class="pill">🔎 Real flight &amp; hotel links</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    _, center, _ = st.columns([1, 1, 1])
+    with center:
+        if st.button("Start Planning →", type="primary", use_container_width=True):
+            st.session_state.started = True
+            st.rerun()
 else:
     st.title("🌍 Plan Your Next Trip")
     if st.button("← Back to Welcome"):
