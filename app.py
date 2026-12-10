@@ -12,6 +12,9 @@ st.markdown(
     <style>
     .block-container { padding-top: 2.5rem; max-width: 900px; }
     h1, h2, h3 { font-weight: 700; }
+    table { border-radius: 10px; overflow: hidden; }
+    thead tr th { background-color: #14213D !important; color: #FBFBF8 !important; }
+    tbody tr:nth-child(even) { background-color: #F2ECE0; }
     .hero { text-align: center; padding: 3rem 1rem 1rem 1rem; }
     .hero .emoji { font-size: 3.5rem; }
     .hero h1 { font-size: 2.6rem; margin: 0.5rem 0 0.25rem 0; }
@@ -113,17 +116,18 @@ else:
 
     if st.session_state.get("plan"):
         st.divider()
-        st.subheader(f"Your Travel Plan: {st.session_state.get('destination', 'Trip')}")
-        st.markdown(st.session_state.plan)
+        st.markdown(f"### 🧭 Your Travel Plan: {st.session_state.get('destination', 'Trip')}")
+        with st.container(border=True):
+            st.markdown(st.session_state.plan)
         st.download_button(
-            "Download Plan (.md)",
+            "⬇️ Download Plan (.md)",
             data=st.session_state.plan,
             file_name="travel_plan.md",
             mime="text/markdown",
         )
 
         st.divider()
-        st.subheader("Book your trip")
+        st.markdown("### 🧳 Book your trip")
         st.caption(
             "These open real, pre-filled search results on Google Flights and Booking.com. "
             "This app does not book or charge anything itself — you review the real options "
