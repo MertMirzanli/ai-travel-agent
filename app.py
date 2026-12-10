@@ -12,7 +12,7 @@ st.markdown(
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-.block-container { padding-top: 2rem; max-width: 1040px; margin-left: auto; margin-right: auto; }
+.block-container { padding-top: 5rem; max-width: 1040px; margin-left: auto; margin-right: auto; }
 html, body, [class*="css"] { font-family: 'Work Sans', sans-serif; }
 h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; font-weight: 600; letter-spacing: -0.01em; }
 table { border-radius: 10px; overflow: hidden; box-shadow: 0 10px 24px -12px rgba(20,33,61,.25); }
