@@ -8,21 +8,38 @@ from links import booking_hotels_link, google_flights_link
 st.set_page_config(page_title="AI Travel Planning Agent", page_icon="✈️", layout="wide")
 
 st.markdown(
-    """
-    <style>
-    .block-container { padding-top: 2.5rem; max-width: 900px; }
-    h1, h2, h3 { font-weight: 700; }
-    table { border-radius: 10px; overflow: hidden; }
-    thead tr th { background-color: #14213D !important; color: #FBFBF8 !important; }
-    tbody tr:nth-child(even) { background-color: #F2ECE0; }
-    .hero { text-align: center; padding: 3rem 1rem 1rem 1rem; }
-    .hero .emoji { font-size: 3.5rem; }
-    .hero h1 { font-size: 2.6rem; margin: 0.5rem 0 0.25rem 0; }
-    .hero p { font-size: 1.1rem; color: #4A5568; max-width: 560px; margin: 0 auto; }
-    .pill-row { display:flex; gap:0.5rem; justify-content:center; margin: 1.25rem 0 2rem 0; flex-wrap: wrap; }
-    .pill { background:#F2ECE0; color:#14213D; padding:0.35rem 0.9rem; border-radius:999px; font-size:0.85rem; }
-    </style>
-    """,
+"""
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+.block-container { padding-top: 2rem; max-width: 980px; }
+html, body, [class*="css"] { font-family: 'Work Sans', sans-serif; }
+h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; font-weight: 600; letter-spacing: -0.01em; }
+table { border-radius: 10px; overflow: hidden; }
+thead tr th { background-color: #14213D !important; color: #FBFBF8 !important; }
+tbody tr:nth-child(even) { background-color: #F2ECE0; }
+.eyebrow { font-weight: 600; font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; color: #C2410C; }
+.hero-grid { display:flex; gap:2.5rem; align-items:center; padding: 1.5rem 0 1rem 0; flex-wrap: wrap; }
+.hero-text { flex: 1.1; min-width: 300px; }
+.hero-text h1 { font-size: 2.7rem; margin: 0.5rem 0 1rem 0; line-height: 1.12; }
+.hero-text h1 em { font-style: italic; color: #C2410C; }
+.hero-text p.lede { font-size: 1.08rem; color: #4A5568; max-width: 46ch; }
+.hero-meta { display:flex; gap: 1.8rem; margin-top: 1.6rem; flex-wrap: wrap; }
+.hero-meta div { font-size: 0.82rem; color: #4A5568; }
+.hero-meta strong { display:block; font-family: 'Fraunces', serif; font-size: 1.4rem; color:#14213D; font-weight: 600; }
+.preview-card { flex: 0.9; min-width: 280px; background:#fff; border:1px solid rgba(20,33,61,.13); border-radius: 20px; padding: 1.3rem 1.3rem 1.1rem 1.3rem; box-shadow: 0 16px 32px -20px rgba(20,33,61,.25); }
+.preview-top { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom: 0.8rem; }
+.preview-top .dest { font-family:'Fraunces',serif; font-size:1.2rem; font-weight:600; color:#14213D; }
+.preview-top .route { font-size:0.78rem; color:#4A5568; margin-top:2px; }
+.good-pill { background: rgba(46,196,182,.18); color:#0E7C6B; border-radius:999px; padding:4px 11px; font-size:0.72rem; font-weight:600; white-space:nowrap; }
+.mini-budget { width:100%; border-collapse:collapse; font-size:0.82rem; }
+.mini-budget td { padding: 6px 2px; border-bottom:1px solid rgba(20,33,61,.1); color:#4A5568; }
+.mini-budget td:last-child { text-align:right; }
+.mini-budget tr.total td { font-weight:700; color:#14213D; border-bottom:none; }
+.mini-chip-row { display:flex; gap:8px; margin-top:0.9rem; }
+.mini-chip { flex:1; text-align:center; border:1px solid rgba(20,33,61,.13); border-radius:10px; padding:7px; font-size:0.78rem; font-weight:600; color:#14213D; }
+</style>
+""",
     unsafe_allow_html=True,
 )
 
@@ -31,19 +48,41 @@ if "started" not in st.session_state:
 
 if not st.session_state.started:
     st.markdown(
-        """
-        <div class="hero">
-            <div class="emoji">✈️</div>
-            <h1>AI Travel Planning Agent</h1>
-            <p>Your personal AI-powered travel assistant — a custom itinerary
-            and budget in seconds.</p>
-        </div>
-        <div class="pill-row">
-            <span class="pill">🗺️ Personalized itinerary</span>
-            <span class="pill">💶 Itemized budget</span>
-            <span class="pill">🔎 Real flight &amp; hotel links</span>
-        </div>
-        """,
+"""
+<p class="eyebrow">✈️ AI Travel Planning Agent</p>
+<div class="hero-grid">
+<div class="hero-text">
+<h1>A full trip, planned <em>while the kettle boils.</em></h1>
+<p class="lede">Tell it where you're flying from, where you're headed, and what
+you care about. It writes the itinerary, works out the budget, and hands you
+real flights and hotels to book yourself.</p>
+<div class="hero-meta">
+<div><strong>5</strong>budget categories costed</div>
+<div><strong>2</strong>real booking sources</div>
+<div><strong>&lt;1 min</strong>to a full itinerary</div>
+</div>
+</div>
+<div class="preview-card">
+<div class="preview-top">
+<div>
+<div class="dest">Lisbon, Portugal</div>
+<div class="route">Istanbul → Lisbon · 5 nights</div>
+</div>
+<span class="good-pill">Within budget</span>
+</div>
+<table class="mini-budget">
+<tr><td>Transport</td><td>€220</td></tr>
+<tr><td>Accommodation</td><td>€125</td></tr>
+<tr><td>Food</td><td>€150</td></tr>
+<tr class="total"><td>Remaining of €600</td><td>€65</td></tr>
+</table>
+<div class="mini-chip-row">
+<div class="mini-chip">✈️ Flights</div>
+<div class="mini-chip">🏨 Hotels</div>
+</div>
+</div>
+</div>
+""",
         unsafe_allow_html=True,
     )
     _, center, _ = st.columns([1, 1, 1])
