@@ -38,6 +38,14 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 .mini-budget tr.total td { font-weight:700; color:#14213D; border-bottom:none; }
 .mini-chip-row { display:flex; gap:8px; margin-top:0.9rem; }
 .mini-chip { flex:1; text-align:center; border:1px solid rgba(20,33,61,.13); border-radius:10px; padding:7px; font-size:0.78rem; font-weight:600; color:#14213D; }
+.page-head h1 { font-size: 2.1rem; margin: 0.4rem 0 0.5rem 0; }
+.page-head p.lede { color:#4A5568; font-size:1.02rem; max-width:60ch; margin:0; }
+.section-label { font-weight:600; font-size:0.74rem; letter-spacing:0.1em; text-transform:uppercase; color:#C2410C; margin: 0.2rem 0 0.7rem 0; }
+.trip-summary { display:flex; flex-wrap:wrap; background:#fff; border:1px solid rgba(20,33,61,.13); border-radius:18px; overflow:hidden; box-shadow: 0 20px 40px -26px rgba(20,33,61,.3); margin-bottom: 1.6rem; }
+.trip-summary .cell { flex:1; min-width:150px; padding: 1.1rem 1.3rem; border-right:1px solid rgba(20,33,61,.1); }
+.trip-summary .cell:last-child { border-right:none; }
+.trip-summary .cell .k { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.08em; color:#4A5568; font-weight:600; }
+.trip-summary .cell .v { font-family:'Fraunces',serif; font-size:1.12rem; color:#14213D; font-weight:600; margin-top:3px; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -93,9 +101,15 @@ real flights and hotels to book yourself.</p>
 else:
     header_col, back_col = st.columns([5, 1])
     with header_col:
-        st.markdown("## 🌍 Plan Your Next Trip")
+        st.markdown(
+            '<p class="eyebrow">Plan your trip</p>'
+            '<div class="page-head"><h1>Where to, and with what budget?</h1>'
+            '<p class="lede">Fill in the route and dates, set a budget, and pick what '
+            'you\'re into — the agent does the rest.</p></div>',
+            unsafe_allow_html=True,
+        )
     with back_col:
-        if st.button("← Back"):
+        if st.button("← Back", use_container_width=True):
             st.session_state.started = False
             st.rerun()
 
