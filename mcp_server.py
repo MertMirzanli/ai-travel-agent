@@ -1,7 +1,9 @@
-from langchain_core.tools import tool
+from mcp.server.fastmcp import FastMCP
+
+mcp = FastMCP("travel-budget")
 
 
-@tool
+@mcp.tool()
 def calculate_travel_budget(
     accommodation: float,
     food: float,
@@ -29,3 +31,7 @@ def calculate_travel_budget(
         "remaining_budget": remaining,
         "within_budget": remaining >= 0,
     }
+
+
+if __name__ == "__main__":
+    mcp.run()
