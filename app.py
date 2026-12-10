@@ -43,6 +43,14 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 .step-card .num { width:30px; height:30px; border-radius:50%; background:#F2ECE0; display:flex; align-items:center; justify-content:center; font-family:'Fraunces',serif; font-weight:600; color:#C2410C; margin-bottom:0.8rem; }
 .step-card h3 { font-size:1.02rem; margin:0; }
 .step-card p { color:#4A5568; font-size:0.88rem; margin-top:0.4rem; }
+.page-head h1 { font-size: 2.1rem; margin: 0.4rem 0 0.5rem 0; }
+.page-head p.lede { color:#4A5568; font-size:1.02rem; max-width:60ch; margin:0; }
+.section-label { font-weight:600; font-size:0.74rem; letter-spacing:0.1em; text-transform:uppercase; color:#C2410C; margin: 0.2rem 0 0.7rem 0; }
+.trip-summary { display:flex; flex-wrap:wrap; background:#fff; border:1px solid rgba(20,33,61,.13); border-radius:18px; overflow:hidden; box-shadow: 0 20px 40px -26px rgba(20,33,61,.3); margin-bottom: 1.6rem; }
+.trip-summary .cell { flex:1; min-width:150px; padding: 1.1rem 1.3rem; border-right:1px solid rgba(20,33,61,.1); }
+.trip-summary .cell:last-child { border-right:none; }
+.trip-summary .cell .k { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.08em; color:#4A5568; font-weight:600; }
+.trip-summary .cell .v { font-family:'Fraunces',serif; font-size:1.12rem; color:#14213D; font-weight:600; margin-top:3px; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -125,14 +133,21 @@ real flights and hotels to book yourself.</p>
 else:
     header_col, back_col = st.columns([5, 1])
     with header_col:
-        st.markdown("## 🌍 Plan Your Next Trip")
+        st.markdown(
+            '<p class="eyebrow">Plan your trip</p>'
+            '<div class="page-head"><h1>Where to, and with what budget?</h1>'
+            '<p class="lede">Fill in the route and dates, set a budget, and pick what '
+            'you\'re into — the agent does the rest.</p></div>',
+            unsafe_allow_html=True,
+        )
     with back_col:
-        if st.button("← Back"):
+        if st.button("← Back", use_container_width=True):
             st.session_state.started = False
             st.rerun()
 
     with st.container(border=True):
         with st.form("travel_form"):
+            st.markdown('<p class="section-label">Route &amp; dates</p>', unsafe_allow_html=True)
             c1, c2 = st.columns(2)
             with c1:
                 origin = st.text_input("✈️ Flying from", placeholder="Istanbul, Turkey")
@@ -149,18 +164,26 @@ else:
             with c4:
                 days = st.number_input("🗓️ Trip duration (days)", min_value=1, max_value=30, value=5)
 
+            st.markdown(
+                '<p class="section-label" style="margin-top:1.3rem;">Budget &amp; style</p>',
+                unsafe_allow_html=True,
+            )
             c5, c6 = st.columns(2)
             with c5:
                 budget = st.number_input("💰 Total budget", min_value=1.0, value=600.0, step=50.0)
             with c6:
                 currency = st.selectbox("💱 Currency", ["EUR", "USD", "TRY", "GBP"])
+            travel_style = st.selectbox("🎒 Travel style", ["Budget", "Balanced", "Luxury"])
 
+            st.markdown(
+                '<p class="section-label" style="margin-top:1.3rem;">Interests</p>',
+                unsafe_allow_html=True,
+            )
             interests = st.multiselect(
-                "❤️ Your interests",
+                "❤️ What are you into?",
                 ["Food", "Culture", "Shopping", "Nature", "History", "Adventure", "Nightlife", "Art"],
                 default=["Food", "Culture", "Shopping"],
             )
-            travel_style = st.selectbox("🎒 Travel style", ["Budget", "Balanced", "Luxury"])
             submitted = st.form_submit_button(
                 "Generate Travel Plan →", type="primary", use_container_width=True
             )
@@ -187,6 +210,18 @@ else:
 
     if st.session_state.get("plan"):
         st.divider()
+
+        nights = (st.session_state.return_date - st.session_state.start_date).days
+        st.markdown(
+            '<div class="trip-summary">'
+            f'<div class="cell"><div class="k">Destination</div><div class="v">{st.session_state.destination}</div></div>'
+            f'<div class="cell"><div class="k">Route</div><div class="v">{st.session_state.origin} → {st.session_state.destination}</div></div>'
+            f'<div class="cell"><div class="k">Dates</div><div class="v">{st.session_state.start_date.strftime("%b %d")} – {st.session_state.return_date.strftime("%b %d")}</div></div>'
+            f'<div class="cell"><div class="k">Duration</div><div class="v">{nights} nights</div></div>'
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
         st.markdown(f"### 🧭 Your Travel Plan: {st.session_state.get('destination', 'Trip')}")
         with st.container(border=True):
             st.markdown(st.session_state.plan)
@@ -199,11 +234,6 @@ else:
 
         st.divider()
         st.markdown("### 🧳 Book your trip")
-        st.caption(
-            "These open real, pre-filled search results on Google Flights and Booking.com. "
-            "This app does not book or charge anything itself — you review the real options "
-            "and complete the purchase yourself, with your own payment details, on their site."
-        )
         flights_url = google_flights_link(
             st.session_state.origin, st.session_state.destination,
             st.session_state.start_date, st.session_state.return_date,
@@ -212,8 +242,15 @@ else:
             st.session_state.destination,
             st.session_state.start_date, st.session_state.return_date,
         )
-        col1, col2 = st.columns(2)
-        with col1:
-            st.link_button("✈️ Search flights on Google Flights", flights_url, use_container_width=True)
-        with col2:
-            st.link_button("🏨 Search hotels on Booking.com", hotels_url, use_container_width=True)
+        with st.container(border=True):
+            st.caption(
+                "These open real, pre-filled search results on Google Flights and "
+                "Booking.com. This app does not book or charge anything itself — you "
+                "review the real options and complete the purchase yourself, with your "
+                "own payment details, on their site."
+            )
+            col1, col2 = st.columns(2)
+            with col1:
+                st.link_button("✈️ Search flights on Google Flights", flights_url, use_container_width=True)
+            with col2:
+                st.link_button("🏨 Search hotels on Booking.com", hotels_url, use_container_width=True)
