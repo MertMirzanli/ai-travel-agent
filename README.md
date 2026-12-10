@@ -12,10 +12,28 @@ product backlog behind every feature.
 - Personalized day-by-day itinerary from a destination, duration, budget,
   interests and travel style.
 - Itemized budget breakdown (accommodation, food, transport, attractions,
-  other) via a `calculate_travel_budget` tool the agent calls itself.
+  other), calculated by a `calculate_travel_budget` tool served over **MCP
+  (Model Context Protocol)** rather than bound directly in-process.
 - Real, live flight and hotel search links (Google Flights, Booking.com),
   pre-filled with the trip's origin, destination and dates.
 - Download the generated plan as a Markdown file.
+- A themed, modern Streamlit UI.
+
+## Architecture
+
+`agent.py` does not call `calculate_travel_budget` directly. Instead it:
+
+1. Launches `mcp_server.py` as a subprocess (stdio transport) — a small
+   [FastMCP](https://pypi.org/project/mcp/) server that exposes
+   `calculate_travel_budget` as an MCP tool.
+2. Opens an MCP `ClientSession` to that subprocess and lists its tools via
+   `langchain-mcp-adapters`, turning them into LangChain-compatible tools.
+3. Binds those tools to the Gemini model exactly as it would any other
+   LangChain tool, and runs the same tool-calling loop as before.
+
+This means the budget tool could be swapped for a remote MCP server, or
+reused by any other MCP-compatible client, without changing the agent's
+prompting or control flow.
 
 ## Setup (Windows PowerShell)
 
@@ -49,22 +67,35 @@ product backlog behind every feature.
 
 - `app.py`: Streamlit welcome screen, trip-planning form, results, download
   button, and the "Book your trip" flight/hotel links.
-- `agent.py`: Gemini/LangChain agent — builds the prompt, binds the budget
-  tool, and runs the tool-calling loop.
-- `tools.py`: `calculate_travel_budget` tool.
+- `agent.py`: Gemini/LangChain agent — builds the prompt, connects to the
+  MCP server, binds its tools, and runs the tool-calling loop.
+- `mcp_server.py`: the MCP server exposing `calculate_travel_budget`.
 - `links.py`: builds real, pre-filled Google Flights / Booking.com search
   URLs from the trip's cities and dates.
 - `requirements.txt`: Python dependencies.
 - `.env.example`: API configuration template (no real secrets).
+- `.streamlit/config.toml`: the app's color theme.
 - `USER_STORIES.md`: the product backlog (user stories, acceptance
   criteria, priority and sprint mapping).
+
+## Booking links
+
+After a plan is generated, the app shows two buttons that open real, live
+search results pre-filled with your dates and cities:
+
+- **Google Flights** — real flight search results for your route/dates.
+- **Booking.com** — real hotel search results for your destination/dates.
+
+The app does not book or charge anything itself; you review the real options
+and complete the purchase yourself, with your own payment details, on those
+sites.
 
 ## Notes
 
 - Generated itinerary text and the budget breakdown are the model's own
   estimates, not live or verified prices — only the Google Flights /
   Booking.com links show real, live results.
-- The app does not book or charge anything itself; the traveler completes
-  any purchase on the provider's own site.
 - The Gemini model used is configurable via the `GEMINI_MODEL` environment
   variable; Gemini API access may be subject to usage limits.
+- The agent logs its MCP tool calls and results via Python's `logging`
+  module.
