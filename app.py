@@ -46,6 +46,11 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 .trip-summary .cell:last-child { border-right:none; }
 .trip-summary .cell .k { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.08em; color:#4A5568; font-weight:600; }
 .trip-summary .cell .v { font-family:'Fraunces',serif; font-size:1.12rem; color:#14213D; font-weight:600; margin-top:3px; }
+.steps-row { display:flex; gap:1.2rem; margin-top:0.5rem; flex-wrap: wrap; }
+.step-card { flex:1; min-width:220px; background:#fff; border:1px solid rgba(20,33,61,.12); border-radius:16px; padding:1.3rem 1.2rem; box-shadow: 0 8px 16px -14px rgba(20,33,61,.25); }
+.step-card .num { width:30px; height:30px; border-radius:50%; background:#F2ECE0; display:flex; align-items:center; justify-content:center; font-family:'Fraunces',serif; font-weight:600; color:#C2410C; margin-bottom:0.8rem; }
+.step-card h3 { font-size:1.02rem; margin:0; }
+.step-card p { color:#4A5568; font-size:0.88rem; margin-top:0.4rem; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -98,6 +103,33 @@ real flights and hotels to book yourself.</p>
         if st.button("Start Planning →", type="primary", use_container_width=True):
             st.session_state.started = True
             st.rerun()
+
+    st.markdown(
+"""
+<div style="margin-top:2.8rem;">
+<p class="eyebrow">How it works</p>
+<h2 style="margin:0.4rem 0 1.2rem 0; font-size:1.7rem;">Three steps, one agent</h2>
+</div>
+<div class="steps-row">
+<div class="step-card">
+<div class="num">1</div>
+<h3>Tell it the trip</h3>
+<p>Origin, destination, dates, budget and the things you actually want to do.</p>
+</div>
+<div class="step-card">
+<div class="num">2</div>
+<h3>It plans and costs it</h3>
+<p>A day-by-day itinerary with a budget broken into five real categories.</p>
+</div>
+<div class="step-card">
+<div class="num">3</div>
+<h3>You book it yourself</h3>
+<p>Real, live flight and hotel search results — you complete the purchase on their site.</p>
+</div>
+</div>
+""",
+        unsafe_allow_html=True,
+    )
 else:
     header_col, back_col = st.columns([5, 1])
     with header_col:
@@ -115,6 +147,7 @@ else:
 
     with st.container(border=True):
         with st.form("travel_form"):
+            st.markdown('<p class="section-label">Route &amp; dates</p>', unsafe_allow_html=True)
             c1, c2 = st.columns(2)
             with c1:
                 origin = st.text_input("✈️ Flying from", placeholder="Istanbul, Turkey")
@@ -131,18 +164,26 @@ else:
             with c4:
                 days = st.number_input("🗓️ Trip duration (days)", min_value=1, max_value=30, value=5)
 
+            st.markdown(
+                '<p class="section-label" style="margin-top:1.3rem;">Budget &amp; style</p>',
+                unsafe_allow_html=True,
+            )
             c5, c6 = st.columns(2)
             with c5:
                 budget = st.number_input("💰 Total budget", min_value=1.0, value=600.0, step=50.0)
             with c6:
                 currency = st.selectbox("💱 Currency", ["EUR", "USD", "TRY", "GBP"])
+            travel_style = st.selectbox("🎒 Travel style", ["Budget", "Balanced", "Luxury"])
 
+            st.markdown(
+                '<p class="section-label" style="margin-top:1.3rem;">Interests</p>',
+                unsafe_allow_html=True,
+            )
             interests = st.multiselect(
-                "❤️ Your interests",
+                "❤️ What are you into?",
                 ["Food", "Culture", "Shopping", "Nature", "History", "Adventure", "Nightlife", "Art"],
                 default=["Food", "Culture", "Shopping"],
             )
-            travel_style = st.selectbox("🎒 Travel style", ["Budget", "Balanced", "Luxury"])
             submitted = st.form_submit_button(
                 "Generate Travel Plan →", type="primary", use_container_width=True
             )
