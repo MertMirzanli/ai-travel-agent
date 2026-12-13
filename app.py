@@ -12,10 +12,10 @@ st.markdown(
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-.block-container { padding-top: 2rem; max-width: 980px; }
+.block-container { padding-top: 5rem; max-width: 1040px; margin-left: auto; margin-right: auto; }
 html, body, [class*="css"] { font-family: 'Work Sans', sans-serif; }
 h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; font-weight: 600; letter-spacing: -0.01em; }
-table { border-radius: 10px; overflow: hidden; }
+table { border-radius: 10px; overflow: hidden; box-shadow: 0 10px 24px -12px rgba(20,33,61,.25); }
 thead tr th { background-color: #14213D !important; color: #FBFBF8 !important; }
 tbody tr:nth-child(even) { background-color: #F2ECE0; }
 .eyebrow { font-weight: 600; font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; color: #C2410C; }
@@ -27,7 +27,7 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 .hero-meta { display:flex; gap: 1.8rem; margin-top: 1.6rem; flex-wrap: wrap; }
 .hero-meta div { font-size: 0.82rem; color: #4A5568; }
 .hero-meta strong { display:block; font-family: 'Fraunces', serif; font-size: 1.4rem; color:#14213D; font-weight: 600; }
-.preview-card { flex: 0.9; min-width: 280px; background:#fff; border:1px solid rgba(20,33,61,.13); border-radius: 20px; padding: 1.3rem 1.3rem 1.1rem 1.3rem; box-shadow: 0 16px 32px -20px rgba(20,33,61,.25); }
+.preview-card { flex: 0.9; min-width: 280px; background:#fff; border:1px solid rgba(20,33,61,.13); border-radius: 20px; padding: 1.3rem 1.3rem 1.1rem 1.3rem; box-shadow: 0 30px 60px -28px rgba(20,33,61,.35); }
 .preview-top { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom: 0.8rem; }
 .preview-top .dest { font-family:'Fraunces',serif; font-size:1.2rem; font-weight:600; color:#14213D; }
 .preview-top .route { font-size:0.78rem; color:#4A5568; margin-top:2px; }
@@ -47,7 +47,7 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 .trip-summary .cell .k { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.08em; color:#4A5568; font-weight:600; }
 .trip-summary .cell .v { font-family:'Fraunces',serif; font-size:1.12rem; color:#14213D; font-weight:600; margin-top:3px; }
 .steps-row { display:flex; gap:1.2rem; margin-top:0.5rem; flex-wrap: wrap; }
-.step-card { flex:1; min-width:220px; background:#fff; border:1px solid rgba(20,33,61,.12); border-radius:16px; padding:1.3rem 1.2rem; box-shadow: 0 8px 16px -14px rgba(20,33,61,.25); }
+.step-card { flex:1; min-width:220px; background:#fff; border:1px solid rgba(20,33,61,.12); border-radius:16px; padding:1.3rem 1.2rem; box-shadow: 0 16px 32px -22px rgba(20,33,61,.3); }
 .step-card .num { width:30px; height:30px; border-radius:50%; background:#F2ECE0; display:flex; align-items:center; justify-content:center; font-family:'Fraunces',serif; font-weight:600; color:#C2410C; margin-bottom:0.8rem; }
 .step-card h3 { font-size:1.02rem; margin:0; }
 .step-card p { color:#4A5568; font-size:0.88rem; margin-top:0.4rem; }
@@ -210,6 +210,18 @@ else:
 
     if st.session_state.get("plan"):
         st.divider()
+
+        nights = (st.session_state.return_date - st.session_state.start_date).days
+        st.markdown(
+            '<div class="trip-summary">'
+            f'<div class="cell"><div class="k">Destination</div><div class="v">{st.session_state.destination}</div></div>'
+            f'<div class="cell"><div class="k">Route</div><div class="v">{st.session_state.origin} → {st.session_state.destination}</div></div>'
+            f'<div class="cell"><div class="k">Dates</div><div class="v">{st.session_state.start_date.strftime("%b %d")} – {st.session_state.return_date.strftime("%b %d")}</div></div>'
+            f'<div class="cell"><div class="k">Duration</div><div class="v">{nights} nights</div></div>'
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
         st.markdown(f"### 🧭 Your Travel Plan: {st.session_state.get('destination', 'Trip')}")
         with st.container(border=True):
             st.markdown(st.session_state.plan)
@@ -222,11 +234,6 @@ else:
 
         st.divider()
         st.markdown("### 🧳 Book your trip")
-        st.caption(
-            "These open real, pre-filled search results on Google Flights and Booking.com. "
-            "This app does not book or charge anything itself — you review the real options "
-            "and complete the purchase yourself, with your own payment details, on their site."
-        )
         flights_url = google_flights_link(
             st.session_state.origin, st.session_state.destination,
             st.session_state.start_date, st.session_state.return_date,
@@ -235,8 +242,15 @@ else:
             st.session_state.destination,
             st.session_state.start_date, st.session_state.return_date,
         )
-        col1, col2 = st.columns(2)
-        with col1:
-            st.link_button("✈️ Search flights on Google Flights", flights_url, use_container_width=True)
-        with col2:
-            st.link_button("🏨 Search hotels on Booking.com", hotels_url, use_container_width=True)
+        with st.container(border=True):
+            st.caption(
+                "These open real, pre-filled search results on Google Flights and "
+                "Booking.com. This app does not book or charge anything itself — you "
+                "review the real options and complete the purchase yourself, with your "
+                "own payment details, on their site."
+            )
+            col1, col2 = st.columns(2)
+            with col1:
+                st.link_button("✈️ Search flights on Google Flights", flights_url, use_container_width=True)
+            with col2:
+                st.link_button("🏨 Search hotels on Booking.com", hotels_url, use_container_width=True)
