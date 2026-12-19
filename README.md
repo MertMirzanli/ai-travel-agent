@@ -64,7 +64,11 @@ tracing — a proper, external observability dashboard for every LLM call,
 tool call and token — with zero code changes: set `LANGCHAIN_TRACING_V2=true`,
 `LANGCHAIN_API_KEY` and `LANGCHAIN_PROJECT` in `.env` (see `.env.example`)
 and LangChain/LangGraph pick them up automatically. It is entirely optional;
-the app runs identically with those variables unset.
+the app runs identically with those variables unset. Some LangSmith
+workspaces live on a region-specific endpoint rather than the global
+default — if tracing silently fails with 403 errors, check your
+workspace's "Set up tracing" page for its `LANGSMITH_ENDPOINT` and set the
+same value as `LANGCHAIN_ENDPOINT`.
 
 **Memory** is split into two layers:
 
