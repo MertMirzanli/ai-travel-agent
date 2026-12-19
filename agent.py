@@ -37,6 +37,14 @@ breakdown, then present its actual result in a clear budget table. Respect the
 requested budget as much as possible; if it is insufficient, explain that
 honestly. Respond in English using Markdown. Currency values must use the
 user's currency.
+
+You also have a get_exchange_rate tool that returns a real, live conversion
+rate between two currencies. If the destination's local currency is different
+from the traveler's budget currency, call it once to convert their total
+budget into the local currency, and mention that real local amount somewhere
+useful in the plan (e.g. "approximately X in local currency, at today's rate")
+so the traveler has a practical sense of local prices. If the budget currency
+already matches the local currency, do not call this tool.
 """
 
 MCP_SERVER_PARAMS = StdioServerParameters(

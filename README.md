@@ -14,6 +14,10 @@ product backlog behind every feature.
 - Itemized budget breakdown (accommodation, food, transport, attractions,
   other), calculated by a `calculate_travel_budget` tool served over **MCP
   (Model Context Protocol)** rather than bound directly in-process.
+- A real, live currency conversion tool (`get_exchange_rate`) that the agent
+  calls on its own judgment — only when the destination's local currency
+  differs from the traveler's budget currency — to quote the budget in
+  local money at today's actual rate.
 - Real, live flight and hotel search links (Google Flights, Booking.com),
   pre-filled with the trip's origin, destination and dates.
 - Download the generated plan as a Markdown file.
@@ -38,18 +42,29 @@ step (what happened, with what arguments/result, how long it took) to the
 graph state; `app.py` renders that list in an expander so the agent's
 reasoning is visible instead of opaque.
 
-`calculate_travel_budget` is not bound directly in-process. Instead:
+Tools are not bound directly in-process. Instead:
 
 1. `agent.py` launches `mcp_server.py` as a subprocess (stdio transport) — a
    small [FastMCP](https://pypi.org/project/mcp/) server that exposes
-   `calculate_travel_budget` as an MCP tool.
+   `calculate_travel_budget` and `get_exchange_rate` as MCP tools.
 2. It opens an MCP `ClientSession` to that subprocess and lists its tools
    via `langchain-mcp-adapters`, turning them into LangChain-compatible
    tools that the LangGraph `tools` node can call.
 
-This means the budget tool could be swapped for a remote MCP server, or
-reused by any other MCP-compatible client, without changing the agent's
-graph or prompting.
+This means the tools could be swapped for a remote MCP server, or reused by
+any other MCP-compatible client, without changing the agent's graph or
+prompting. Having two tools also means the model has a real choice to make:
+`get_exchange_rate` is only called when the destination's local currency
+differs from the traveler's budget currency — the trace panel shows exactly
+when (and why) it decided to.
+
+**Observability**: every graph step is logged and shown in the in-app trace
+panel (see Features). The app also supports [LangSmith](https://smith.langchain.com)
+tracing — a proper, external observability dashboard for every LLM call,
+tool call and token — with zero code changes: set `LANGCHAIN_TRACING_V2=true`,
+`LANGCHAIN_API_KEY` and `LANGCHAIN_PROJECT` in `.env` (see `.env.example`)
+and LangChain/LangGraph pick them up automatically. It is entirely optional;
+the app runs identically with those variables unset.
 
 **Memory** is split into two layers:
 
@@ -85,7 +100,8 @@ free tier; the UI still surfaces a clear error if every attempt fails.
    ```
 
 5. Copy `.env.example` to `.env` and add your own Gemini API key (Google AI
-   Studio). Do not publish `.env`.
+   Studio). Do not publish `.env`. Optionally also add a free
+   [LangSmith](https://smith.langchain.com) API key to enable tracing.
 6. Run:
 
    ```powershell
@@ -102,7 +118,8 @@ free tier; the UI still surfaces a clear error if every attempt fails.
 - `agent.py`: the LangGraph agent — builds the graph, connects to the MCP
   server, binds its tools, and runs the agent/tools loop with retries.
 - `memory_store.py`: long-term memory — reads/writes `travel_memory.json`.
-- `mcp_server.py`: the MCP server exposing `calculate_travel_budget`.
+- `mcp_server.py`: the MCP server exposing `calculate_travel_budget` and
+  `get_exchange_rate`.
 - `links.py`: builds real, pre-filled Google Flights / Booking.com search
   URLs from the trip's cities and dates.
 - `requirements.txt`: Python dependencies.
@@ -135,3 +152,6 @@ sites.
   `logging` module.
 - `travel_memory.json` (long-term memory) is local, per-installation, and
   git-ignored — it is not committed to the repository.
+- `get_exchange_rate` calls [frankfurter.dev](https://frankfurter.dev), a
+  free, keyless, real exchange-rate API (European Central Bank reference
+  rates) — the conversion it returns is live, not an estimate.
