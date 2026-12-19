@@ -1,4 +1,5 @@
 import datetime
+import html
 import uuid
 
 import streamlit as st
@@ -52,6 +53,19 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 .trip-summary .cell:last-child { border-right:none; }
 .trip-summary .cell .k { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.08em; color:#4A5568; font-weight:600; }
 .trip-summary .cell .v { font-family:'Fraunces',serif; font-size:1.12rem; color:#14213D; font-weight:600; margin-top:3px; }
+.trace-timeline { position:relative; padding-left: 1.6rem; margin-top: 0.4rem; }
+.trace-step { position:relative; padding-bottom: 1.35rem; }
+.trace-step:last-child { padding-bottom: 0; }
+.trace-step::before { content:''; position:absolute; left:-1.35rem; top:0.3rem; width:9px; height:9px; border-radius:50%; background:#C2410C; box-shadow: 0 0 0 3px rgba(194,65,12,.15); }
+.trace-step::after { content:''; position:absolute; left:-1.11rem; top:1rem; bottom:-0.25rem; width:1px; background:rgba(20,33,61,.14); }
+.trace-step:last-child::after { display:none; }
+.trace-head { display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; }
+.trace-kind { font-size:0.62rem; text-transform:uppercase; letter-spacing:0.07em; font-weight:700; padding:2px 8px; border-radius:999px; }
+.trace-kind.agent { background: rgba(46,196,182,.18); color:#0E7C6B; }
+.trace-kind.tool { background: rgba(194,65,12,.13); color:#C2410C; }
+.trace-title { font-weight:600; color:#14213D; font-size:0.92rem; }
+.trace-time { font-family: 'SFMono-Regular', Consolas, monospace; font-size:0.72rem; color:#4A5568; background:#F2ECE0; padding:1px 8px; border-radius:6px; margin-left:auto; }
+.trace-detail { color:#4A5568; font-size:0.8rem; margin-top:0.3rem; font-family: 'SFMono-Regular', Consolas, monospace; line-height:1.5; word-break: break-word; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -245,13 +259,24 @@ else:
         )
 
         if st.session_state.get("agent_steps"):
-            with st.expander("🔍 See what the agent actually did (not a black box)"):
-                for i, step in enumerate(st.session_state.agent_steps, start=1):
-                    st.markdown(
-                        f"**{i}. {step['icon']} {step['title']}** · `{step['elapsed_s']}s`\n\n"
-                        f"<span style='color:#4A5568; font-size:0.85rem;'>{step['detail']}</span>",
-                        unsafe_allow_html=True,
+            with st.expander("🧩 Agent trace — full execution log"):
+                st.caption("Every reasoning step and tool call behind this plan, in the order it happened.")
+                rows = []
+                for step in st.session_state.agent_steps:
+                    kind = html.escape(step["node"])
+                    title = html.escape(step["title"])
+                    detail = html.escape(step["detail"])
+                    rows.append(
+                        '<div class="trace-step">'
+                        '<div class="trace-head">'
+                        f'<span class="trace-kind {kind}">{kind}</span>'
+                        f'<span class="trace-title">{title}</span>'
+                        f'<span class="trace-time">{step["elapsed_s"]}s</span>'
+                        '</div>'
+                        f'<div class="trace-detail">{detail}</div>'
+                        '</div>'
                     )
+                st.markdown(f'<div class="trace-timeline">{"".join(rows)}</div>', unsafe_allow_html=True)
 
         st.divider()
         st.markdown("### 🧳 Book your trip")

@@ -75,6 +75,25 @@ def _extract_text(content) -> str:
     return str(content)
 
 
+def _summarize_result(result) -> str:
+    """Turn a raw MCP tool result into a short, readable one-liner for the
+    trace panel instead of dumping its raw (often escaped/nested) JSON."""
+    text = _extract_text(result)
+    try:
+        parsed = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        parsed = None
+
+    if isinstance(parsed, dict):
+        summary = ", ".join(f"{k}={v}" for k, v in parsed.items())
+    else:
+        summary = text
+
+    if len(summary) > 160:
+        summary = summary[:160] + "…"
+    return summary
+
+
 async def _invoke_with_retry(llm_with_tools, messages):
     """Gemini occasionally fails transiently (429 quota bursts, 503s). Retrying
     a couple of times with backoff turns most of those into a successful call
@@ -107,17 +126,15 @@ def _build_graph(llm_with_tools, tools_by_name: dict):
             names = ", ".join(c["name"] for c in response.tool_calls)
             step = {
                 "node": "agent",
-                "icon": "🧠",
-                "title": f"{len(response.tool_calls)} arac cagirmaya karar verdi",
-                "detail": names,
+                "title": "Reasoned about the next step",
+                "detail": f"Decided to call: {names}",
                 "elapsed_s": elapsed,
             }
         else:
             step = {
                 "node": "agent",
-                "icon": "✍️",
-                "title": "Nihai seyahat planini yazdi",
-                "detail": f"{len(_extract_text(response.content))} karakter uretildi",
+                "title": "Composed the final travel plan",
+                "detail": f"{len(_extract_text(response.content))} characters generated",
                 "elapsed_s": elapsed,
             }
         return {"messages": [response], "steps": [step]}
@@ -142,9 +159,8 @@ def _build_graph(llm_with_tools, tools_by_name: dict):
             ))
             steps.append({
                 "node": "tool",
-                "icon": "🛠️",
-                "title": f"Arac calistirildi: {call['name']}",
-                "detail": json.dumps(call["args"], ensure_ascii=False),
+                "title": f"Executed tool: {call['name']}",
+                "detail": f"args {json.dumps(call['args'], ensure_ascii=False)} → {_summarize_result(result)}",
                 "elapsed_s": elapsed,
             })
         return {"messages": tool_messages, "steps": steps}
