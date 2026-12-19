@@ -1,4 +1,5 @@
 import datetime
+import uuid
 
 import streamlit as st
 
@@ -38,6 +39,11 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 .mini-budget tr.total td { font-weight:700; color:#14213D; border-bottom:none; }
 .mini-chip-row { display:flex; gap:8px; margin-top:0.9rem; }
 .mini-chip { flex:1; text-align:center; border:1px solid rgba(20,33,61,.13); border-radius:10px; padding:7px; font-size:0.78rem; font-weight:600; color:#14213D; }
+.steps-row { display:flex; gap:1.2rem; margin-top:0.5rem; flex-wrap: wrap; }
+.step-card { flex:1; min-width:220px; background:#fff; border:1px solid rgba(20,33,61,.12); border-radius:16px; padding:1.3rem 1.2rem; box-shadow: 0 16px 32px -22px rgba(20,33,61,.3); }
+.step-card .num { width:30px; height:30px; border-radius:50%; background:#F2ECE0; display:flex; align-items:center; justify-content:center; font-family:'Fraunces',serif; font-weight:600; color:#C2410C; margin-bottom:0.8rem; }
+.step-card h3 { font-size:1.02rem; margin:0; }
+.step-card p { color:#4A5568; font-size:0.88rem; margin-top:0.4rem; }
 .page-head h1 { font-size: 2.1rem; margin: 0.4rem 0 0.5rem 0; }
 .page-head p.lede { color:#4A5568; font-size:1.02rem; max-width:60ch; margin:0; }
 .section-label { font-weight:600; font-size:0.74rem; letter-spacing:0.1em; text-transform:uppercase; color:#C2410C; margin: 0.2rem 0 0.7rem 0; }
@@ -46,11 +52,6 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 .trip-summary .cell:last-child { border-right:none; }
 .trip-summary .cell .k { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.08em; color:#4A5568; font-weight:600; }
 .trip-summary .cell .v { font-family:'Fraunces',serif; font-size:1.12rem; color:#14213D; font-weight:600; margin-top:3px; }
-.steps-row { display:flex; gap:1.2rem; margin-top:0.5rem; flex-wrap: wrap; }
-.step-card { flex:1; min-width:220px; background:#fff; border:1px solid rgba(20,33,61,.12); border-radius:16px; padding:1.3rem 1.2rem; box-shadow: 0 16px 32px -22px rgba(20,33,61,.3); }
-.step-card .num { width:30px; height:30px; border-radius:50%; background:#F2ECE0; display:flex; align-items:center; justify-content:center; font-family:'Fraunces',serif; font-weight:600; color:#C2410C; margin-bottom:0.8rem; }
-.step-card h3 { font-size:1.02rem; margin:0; }
-.step-card p { color:#4A5568; font-size:0.88rem; margin-top:0.4rem; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -58,6 +59,8 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 
 if "started" not in st.session_state:
     st.session_state.started = False
+if "thread_id" not in st.session_state:
+    st.session_state.thread_id = str(uuid.uuid4())
 
 if not st.session_state.started:
     st.markdown(
@@ -196,10 +199,14 @@ else:
         else:
             with st.spinner("Your AI agent is creating a travel plan..."):
                 try:
-                    st.session_state.plan = generate_travel_plan(
+                    result = generate_travel_plan(
                         destination.strip(), int(days), float(budget), interests,
-                        travel_style, currency, origin.strip(), start_date
+                        travel_style, currency, origin.strip(), start_date,
+                        thread_id=st.session_state.thread_id,
                     )
+                    st.session_state.plan = result.plan
+                    st.session_state.agent_steps = result.steps
+                    st.session_state.remembered_trips = result.remembered_trips
                     st.session_state.destination = destination.strip()
                     st.session_state.origin = origin.strip()
                     st.session_state.start_date = start_date
@@ -222,6 +229,11 @@ else:
             unsafe_allow_html=True,
         )
 
+        if st.session_state.get("remembered_trips"):
+            past = st.session_state.remembered_trips
+            destinations = ", ".join(t["destination"] for t in past)
+            st.caption(f"🧠 Long-term memory: this agent also remembers planning {destinations} for you before.")
+
         st.markdown(f"### 🧭 Your Travel Plan: {st.session_state.get('destination', 'Trip')}")
         with st.container(border=True):
             st.markdown(st.session_state.plan)
@@ -231,6 +243,15 @@ else:
             file_name="travel_plan.md",
             mime="text/markdown",
         )
+
+        if st.session_state.get("agent_steps"):
+            with st.expander("🔍 See what the agent actually did (not a black box)"):
+                for i, step in enumerate(st.session_state.agent_steps, start=1):
+                    st.markdown(
+                        f"**{i}. {step['icon']} {step['title']}** · `{step['elapsed_s']}s`\n\n"
+                        f"<span style='color:#4A5568; font-size:0.85rem;'>{step['detail']}</span>",
+                        unsafe_allow_html=True,
+                    )
 
         st.divider()
         st.markdown("### 🧳 Book your trip")
