@@ -4,13 +4,22 @@ import json
 import logging
 import os
 import sys
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Annotated, TypedDict
 
 from dotenv import load_dotenv
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_mcp_adapters.tools import load_mcp_tools
+from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph import END, StateGraph
+from langgraph.graph.message import add_messages
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+
+from memory_store import recall_recent_trips, remember_trip
 
 load_dotenv()
 
@@ -35,6 +44,22 @@ MCP_SERVER_PARAMS = StdioServerParameters(
     args=[os.path.join(os.path.dirname(os.path.abspath(__file__)), "mcp_server.py")],
 )
 
+MAX_LLM_ATTEMPTS = 3
+RETRY_BASE_DELAY_S = 1.5
+RECURSION_LIMIT = 16
+
+
+class AgentState(TypedDict):
+    messages: Annotated[list[AnyMessage], add_messages]
+    steps: Annotated[list[dict], lambda left, right: left + right]
+
+
+@dataclass
+class AgentRunResult:
+    plan: str
+    steps: list[dict] = field(default_factory=list)
+    remembered_trips: list[dict] = field(default_factory=list)
+
 
 def _extract_text(content) -> str:
     if isinstance(content, str):
@@ -50,7 +75,128 @@ def _extract_text(content) -> str:
     return str(content)
 
 
-async def _generate_travel_plan_async(messages: list, model: str) -> str:
+async def _invoke_with_retry(llm_with_tools, messages):
+    """Gemini occasionally fails transiently (429 quota bursts, 503s). Retrying
+    a couple of times with backoff turns most of those into a successful call
+    instead of a hard failure the user has to retry by hand."""
+    delay = RETRY_BASE_DELAY_S
+    last_exc: Exception | None = None
+    for attempt in range(1, MAX_LLM_ATTEMPTS + 1):
+        try:
+            return await llm_with_tools.ainvoke(messages)
+        except Exception as exc:  # noqa: BLE001 - deliberately broad, this is a network/API call
+            last_exc = exc
+            if attempt == MAX_LLM_ATTEMPTS:
+                break
+            logger.warning(
+                "Gemini call failed (attempt %d/%d), retrying in %.1fs: %s",
+                attempt, MAX_LLM_ATTEMPTS, delay, exc,
+            )
+            await asyncio.sleep(delay)
+            delay *= 2
+    raise RuntimeError(f"Gemini call failed after {MAX_LLM_ATTEMPTS} attempts: {last_exc}") from last_exc
+
+
+def _build_graph(llm_with_tools, tools_by_name: dict):
+    async def call_model(state: AgentState):
+        t0 = time.monotonic()
+        response = await _invoke_with_retry(llm_with_tools, state["messages"])
+        elapsed = round(time.monotonic() - t0, 2)
+
+        if response.tool_calls:
+            names = ", ".join(c["name"] for c in response.tool_calls)
+            step = {
+                "node": "agent",
+                "icon": "🧠",
+                "title": f"{len(response.tool_calls)} arac cagirmaya karar verdi",
+                "detail": names,
+                "elapsed_s": elapsed,
+            }
+        else:
+            step = {
+                "node": "agent",
+                "icon": "✍️",
+                "title": "Nihai seyahat planini yazdi",
+                "detail": f"{len(_extract_text(response.content))} karakter uretildi",
+                "elapsed_s": elapsed,
+            }
+        return {"messages": [response], "steps": [step]}
+
+    async def call_tools(state: AgentState):
+        last = state["messages"][-1]
+        tool_messages = []
+        steps = []
+        for call in last.tool_calls:
+            tool = tools_by_name.get(call["name"])
+            if tool is None:
+                raise RuntimeError(f"Unexpected tool: {call['name']}")
+            logger.info("Agent tool called (via MCP): %s", call["name"])
+            logger.info("Tool args: %s", call["args"])
+            t0 = time.monotonic()
+            result = await tool.ainvoke(call["args"])
+            elapsed = round(time.monotonic() - t0, 2)
+            logger.info("Tool result: %s", result)
+            tool_messages.append(ToolMessage(
+                content=result if isinstance(result, str) else json.dumps(result),
+                tool_call_id=call["id"],
+            ))
+            steps.append({
+                "node": "tool",
+                "icon": "🛠️",
+                "title": f"Arac calistirildi: {call['name']}",
+                "detail": json.dumps(call["args"], ensure_ascii=False),
+                "elapsed_s": elapsed,
+            })
+        return {"messages": tool_messages, "steps": steps}
+
+    def should_continue(state: AgentState):
+        last = state["messages"][-1]
+        return "tools" if last.tool_calls else END
+
+    graph = StateGraph(AgentState)
+    graph.add_node("agent", call_model)
+    graph.add_node("tools", call_tools)
+    graph.set_entry_point("agent")
+    graph.add_conditional_edges("agent", should_continue, {"tools": "tools", END: END})
+    graph.add_edge("tools", "agent")
+    return graph
+
+
+def _memory_prompt_block(past_trips: list[dict]) -> str:
+    if not past_trips:
+        return ""
+    lines = ["\n\nWhat we remember about this traveler from previous trips they planned:"]
+    for trip in past_trips:
+        lines.append(
+            f"- {trip['destination']} ({trip['days']} days, {trip['budget']} {trip['currency']}, "
+            f"style: {trip['travel_style']}, interests: {', '.join(trip['interests']) or 'n/a'})"
+        )
+    lines.append(
+        "If relevant, you may use this history to personalize tone or suggestions "
+        "(e.g. recurring interests), but always plan for the CURRENT request above."
+    )
+    return "\n".join(lines)
+
+
+async def _generate_travel_plan_async(
+    destination: str, days: int, budget: float, interests: list[str],
+    travel_style: str, currency: str, origin: str, start_date: datetime.date,
+    model: str, thread_id: str,
+) -> AgentRunResult:
+    return_date = start_date + datetime.timedelta(days=days)
+    past_trips = recall_recent_trips()
+
+    human_content = (
+        f"Origin city: {origin or 'Not specified, assume a major hub nearby'}\n"
+        f"Destination: {destination}\nDuration: {days} days\n"
+        f"Departure date: {start_date.isoformat()}\n"
+        f"Return date: {return_date.isoformat()}\n"
+        f"Total budget: {budget} {currency}\n"
+        f"Interests: {', '.join(interests) or 'General sightseeing'}\n"
+        f"Travel style: {travel_style}\n"
+        "Plan the trip and calculate its budget with the tool."
+    )
+
     llm = ChatGoogleGenerativeAI(model=model, temperature=0.5)
 
     async with stdio_client(MCP_SERVER_PARAMS) as (read, write):
@@ -60,51 +206,47 @@ async def _generate_travel_plan_async(messages: list, model: str) -> str:
             tools_by_name = {tool.name: tool for tool in tools}
             llm_with_tools = llm.bind_tools(tools)
 
-            for _ in range(5):
-                response = await llm_with_tools.ainvoke(messages)
-                messages.append(response)
-                if not response.tool_calls:
-                    return _extract_text(response.content)
+            graph = _build_graph(llm_with_tools, tools_by_name)
+            compiled = graph.compile(checkpointer=MemorySaver())
 
-                for call in response.tool_calls:
-                    tool = tools_by_name.get(call["name"])
-                    if tool is None:
-                        raise RuntimeError(f"Unexpected tool: {call['name']}")
-                    logger.info("Agent tool called (via MCP): %s", call["name"])
-                    logger.info("Tool args: %s", call["args"])
-                    result = await tool.ainvoke(call["args"])
-                    logger.info("Tool result: %s", result)
-                    messages.append(ToolMessage(
-                        content=result if isinstance(result, str) else json.dumps(result),
-                        tool_call_id=call["id"],
-                    ))
+            initial_state = {
+                "messages": [
+                    SystemMessage(content=SYSTEM_PROMPT + _memory_prompt_block(past_trips)),
+                    HumanMessage(content=human_content),
+                ],
+                "steps": [],
+            }
+            config = {"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
 
-    raise RuntimeError("Agent did not finish within the tool-call limit. Try again.")
+            try:
+                final_state = await compiled.ainvoke(initial_state, config=config)
+            except Exception as exc:
+                logger.error("Agent graph run failed: %s", exc)
+                raise RuntimeError(f"The agent could not complete the plan: {exc}") from exc
+
+    final_message = final_state["messages"][-1]
+    if final_message.tool_calls:
+        raise RuntimeError("Agent did not finish within the step limit. Try again.")
+
+    plan_text = _extract_text(final_message.content)
+    remember_trip(destination, origin, days, budget, currency, interests, travel_style)
+
+    return AgentRunResult(plan=plan_text, steps=final_state["steps"], remembered_trips=past_trips)
 
 
 def generate_travel_plan(destination: str, days: int, budget: float,
                          interests: list[str], travel_style: str,
                          currency: str = "EUR", origin: str = "",
-                         start_date: datetime.date | None = None) -> str:
+                         start_date: datetime.date | None = None,
+                         thread_id: str | None = None) -> AgentRunResult:
     if not os.getenv("GOOGLE_API_KEY"):
         raise RuntimeError("GOOGLE_API_KEY is missing. Add it to a local .env file.")
 
     start_date = start_date or (datetime.date.today() + datetime.timedelta(days=30))
-    return_date = start_date + datetime.timedelta(days=days)
     model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    thread_id = thread_id or str(uuid.uuid4())
 
-    messages = [
-        SystemMessage(content=SYSTEM_PROMPT),
-        HumanMessage(content=(
-            f"Origin city: {origin or 'Not specified, assume a major hub nearby'}\n"
-            f"Destination: {destination}\nDuration: {days} days\n"
-            f"Departure date: {start_date.isoformat()}\n"
-            f"Return date: {return_date.isoformat()}\n"
-            f"Total budget: {budget} {currency}\n"
-            f"Interests: {', '.join(interests) or 'General sightseeing'}\n"
-            f"Travel style: {travel_style}\n"
-            "Plan the trip and calculate its budget with the tool."
-        )),
-    ]
-
-    return asyncio.run(_generate_travel_plan_async(messages, model))
+    return asyncio.run(_generate_travel_plan_async(
+        destination, days, budget, interests, travel_style, currency,
+        origin, start_date, model, thread_id,
+    ))

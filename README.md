@@ -18,22 +18,54 @@ product backlog behind every feature.
   pre-filled with the trip's origin, destination and dates.
 - Download the generated plan as a Markdown file.
 - A themed, modern Streamlit UI.
+- An observable agent: an in-app "what did the agent actually do" panel
+  shows every reasoning/tool step with timing, instead of a black box.
+- Long-term memory across sessions: the agent recalls trips it planned for
+  you before, even after the app has restarted.
 
 ## Architecture
 
-`agent.py` does not call `calculate_travel_budget` directly. Instead it:
+The agent is a **LangGraph** state graph (`agent.py`), not a hand-rolled
+`while` loop. It has two nodes:
 
-1. Launches `mcp_server.py` as a subprocess (stdio transport) — a small
-   [FastMCP](https://pypi.org/project/mcp/) server that exposes
+- **`agent`** — calls Gemini (bound to the available tools) and decides
+  whether to call a tool or produce the final plan.
+- **`tools`** — executes whichever MCP tool(s) the model asked for.
+
+A conditional edge loops `agent → tools → agent` until the model stops
+requesting tools, then the graph ends. Every node run appends a structured
+step (what happened, with what arguments/result, how long it took) to the
+graph state; `app.py` renders that list in an expander so the agent's
+reasoning is visible instead of opaque.
+
+`calculate_travel_budget` is not bound directly in-process. Instead:
+
+1. `agent.py` launches `mcp_server.py` as a subprocess (stdio transport) — a
+   small [FastMCP](https://pypi.org/project/mcp/) server that exposes
    `calculate_travel_budget` as an MCP tool.
-2. Opens an MCP `ClientSession` to that subprocess and lists its tools via
-   `langchain-mcp-adapters`, turning them into LangChain-compatible tools.
-3. Binds those tools to the Gemini model exactly as it would any other
-   LangChain tool, and runs the same tool-calling loop as before.
+2. It opens an MCP `ClientSession` to that subprocess and lists its tools
+   via `langchain-mcp-adapters`, turning them into LangChain-compatible
+   tools that the LangGraph `tools` node can call.
 
 This means the budget tool could be swapped for a remote MCP server, or
 reused by any other MCP-compatible client, without changing the agent's
-prompting or control flow.
+graph or prompting.
+
+**Memory** is split into two layers:
+
+- *Short-term*: each run is checkpointed in-memory (`MemorySaver`, keyed by
+  a per-browser-session `thread_id`) so the tool-calling loop for a single
+  plan keeps its own conversation state.
+- *Long-term*: `memory_store.py` persists a short summary of every trip
+  (destination, dates, budget, interests, style) to a local
+  `travel_memory.json` file. The next time a plan is generated — even in a
+  brand new Streamlit session, possibly days later — the agent reads the
+  last few trips and is told about them, and the UI shows a note when it
+  recognizes a returning traveler.
+
+**Robustness**: Gemini calls are retried up to 3 times with exponential
+backoff before failing, since transient 429/503 errors are common on the
+free tier; the UI still surfaces a clear error if every attempt fails.
 
 ## Setup (Windows PowerShell)
 
@@ -65,10 +97,11 @@ prompting or control flow.
 
 ## Project structure
 
-- `app.py`: Streamlit welcome screen, trip-planning form, results, download
-  button, and the "Book your trip" flight/hotel links.
-- `agent.py`: Gemini/LangChain agent — builds the prompt, connects to the
-  MCP server, binds its tools, and runs the tool-calling loop.
+- `app.py`: Streamlit welcome screen, trip-planning form, results, agent
+  trace panel, download button, and the "Book your trip" flight/hotel links.
+- `agent.py`: the LangGraph agent — builds the graph, connects to the MCP
+  server, binds its tools, and runs the agent/tools loop with retries.
+- `memory_store.py`: long-term memory — reads/writes `travel_memory.json`.
 - `mcp_server.py`: the MCP server exposing `calculate_travel_budget`.
 - `links.py`: builds real, pre-filled Google Flights / Booking.com search
   URLs from the trip's cities and dates.
@@ -96,6 +129,9 @@ sites.
   estimates, not live or verified prices — only the Google Flights /
   Booking.com links show real, live results.
 - The Gemini model used is configurable via the `GEMINI_MODEL` environment
-  variable; Gemini API access may be subject to usage limits.
-- The agent logs its MCP tool calls and results via Python's `logging`
-  module.
+  variable; Gemini API access may be subject to usage limits (the agent
+  retries transient failures automatically before giving up).
+- The agent logs its graph steps, MCP tool calls and results via Python's
+  `logging` module.
+- `travel_memory.json` (long-term memory) is local, per-installation, and
+  git-ignored — it is not committed to the repository.
