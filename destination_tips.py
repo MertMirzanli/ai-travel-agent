@@ -1,24 +1,25 @@
-import base64
-import datetime
-import json
 import os
 import uuid
-from pathlib import Path
 
-BASE_DIR = Path(os.path.dirname(os.path.abspath(__file__)))
-TIPS_FILE = BASE_DIR / "destination_tips.json"
-MEDIA_DIR = BASE_DIR / "media"
-MAX_ENTRIES_PER_DESTINATION = 50
+from supabase import Client, create_client
+
+PHOTOS_BUCKET = "destination-photos"
 MAX_PHOTO_BYTES = 5 * 1024 * 1024
 
+_client: Client | None = None
 
-def _read_all() -> dict:
-    if not TIPS_FILE.exists():
-        return {}
-    try:
-        return json.loads(TIPS_FILE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return {}
+
+def _get_client() -> Client:
+    global _client
+    if _client is None:
+        url = os.getenv("SUPABASE_URL")
+        key = os.getenv("SUPABASE_SERVICE_KEY")
+        if not url or not key:
+            raise RuntimeError(
+                "SUPABASE_URL / SUPABASE_SERVICE_KEY are not set. See .env.example."
+            )
+        _client = create_client(url, key)
+    return _client
 
 
 def _key(destination: str) -> str:
@@ -27,40 +28,40 @@ def _key(destination: str) -> str:
 
 def get_entries(destination: str) -> list[dict]:
     """Shared memories (text and/or a photo) for this destination, oldest first."""
-    return _read_all().get(_key(destination), [])
+    res = (
+        _get_client()
+        .table("destination_entries")
+        .select("*")
+        .ilike("destination", destination.strip())
+        .order("created_at")
+        .execute()
+    )
+    return res.data
 
 
 def save_photo(destination: str, file_bytes: bytes, suffix: str) -> str:
-    """Saves an uploaded photo to disk and returns a path relative to this
-    file's directory, suitable for passing to read_photo_base64 later."""
-    folder = MEDIA_DIR / _key(destination).replace(" ", "_").replace(",", "")
-    folder.mkdir(parents=True, exist_ok=True)
-    filename = f"{uuid.uuid4()}{suffix}"
-    (folder / filename).write_bytes(file_bytes)
-    return str((folder / filename).relative_to(BASE_DIR))
-
-
-def read_photo_base64(photo_path: str) -> str:
-    return base64.b64encode((BASE_DIR / photo_path).read_bytes()).decode("ascii")
+    """Uploads a photo to Supabase Storage and returns its public URL."""
+    folder = _key(destination).replace(" ", "_").replace(",", "")
+    path = f"{folder}/{uuid.uuid4()}{suffix}"
+    content_type = f"image/{suffix.lstrip('.').lower() or 'jpeg'}"
+    if content_type == "image/jpg":
+        content_type = "image/jpeg"
+    storage = _get_client().storage.from_(PHOTOS_BUCKET)
+    storage.upload(path, file_bytes, {"content-type": content_type})
+    return storage.get_public_url(path)
 
 
 def add_entry(destination: str, author: str, text: str, verified: bool = False,
-              photo_path: str = "") -> None:
+              photo_url: str = "") -> None:
     """Adds a shared memory (free text and/or a photo) for a destination.
     `verified` should only be True when the caller has confirmed (via
     memory_store.has_planned_trip) that this account actually planned a trip
     to this destination before — posting is gated on that in the UI, so
     random, uninformed opinions (or photos) can't be added."""
-    data = _read_all()
-    key = _key(destination)
-    entries = data.get(key, [])
-    entries.append({
-        "id": str(uuid.uuid4()),
+    _get_client().table("destination_entries").insert({
+        "destination": destination,
         "author": author.strip() or "A traveler",
         "text": text.strip(),
-        "photo": photo_path,
-        "created_at": datetime.date.today().isoformat(),
+        "photo_url": photo_url,
         "verified": verified,
-    })
-    data[key] = entries[-MAX_ENTRIES_PER_DESTINATION:]
-    TIPS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    }).execute()

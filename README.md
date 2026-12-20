@@ -95,11 +95,12 @@ same value as `LANGCHAIN_ENDPOINT`.
   changes what was asked and keeps the rest.
 - *Long-term (cross-session memory)*: `memory_store.py` persists every trip
   (destination, dates, budget, interests, style, and the full generated
-  plan) to a local `travel_memory.json` file. The next time a plan is
-  generated — even in a brand new Streamlit session, possibly days later —
-  the agent reads the last few trips and is told about them, the UI shows a
-  note when it recognizes a returning traveler, and the My Trips page lists
-  every saved trip with its itinerary.
+  plan) to a **Supabase Postgres** database (table `trips`), not a local
+  file — so it survives app restarts and redeploys. The next time a plan is
+  generated — even in a brand new Streamlit session, possibly days later, on
+  any device — the agent reads the last few trips and is told about them,
+  the UI shows a note when it recognizes a returning traveler, and the My
+  Trips page lists every saved trip with its itinerary.
 
 **Robustness**: Gemini calls are retried up to 3 times with exponential
 backoff before failing, since transient 429/503 errors are common on the
@@ -107,11 +108,11 @@ free tier; the UI still surfaces a clear error if every attempt fails.
 
 **Accounts**: the app uses Streamlit's built-in `st.login()` / `st.user`
 (OIDC, via Google) instead of a custom password system. Planning a trip, the
-My Trips page, and posting a destination tip all require being signed in.
-The traveler's Google email is used as the `user_id` that scopes
-`travel_memory.json` entries and gates `destination_tips.json` posts — so
-"My Trips" is genuinely per-account (not per-browser), and a tip can only be
-posted by an account that has `has_planned_trip()` that exact destination.
+My Trips page, and posting a destination memory all require being signed in.
+The traveler's Google email is used as the `user_id` that scopes the `trips`
+table and gates posts to `destination_entries` — so "My Trips" is genuinely
+per-account (not per-browser), and a memory can only be posted by an account
+that has `has_planned_trip()` that exact destination.
 No password is ever handled by this app; see Setup for the one-time Google
 Cloud OAuth client configuration this requires.
 
@@ -154,13 +155,24 @@ Cloud OAuth client configuration this requires.
       in. Publish to **Production** to let anyone sign in — they'll see a
       "Google hasn't verified this app" warning first, which is expected and
       harmless for an app that only requests basic profile/email access.
-7. Run:
+7. Set up Supabase (required — trips, destination stories and photos are
+   stored here, not on local disk):
+   1. Create a free project at [supabase.com](https://supabase.com).
+   2. In the SQL Editor, run the two `create table` statements for `trips`
+      and `destination_entries` (see their columns in `memory_store.py` and
+      `destination_tips.py`), plus an index on each table's lookup column.
+   3. In Storage, create a **public** bucket named `destination-photos`
+      (5 MB file size limit recommended, to match `MAX_PHOTO_BYTES`).
+   4. In Project Settings → API Keys, copy the Project URL and the
+      **secret** key (service-role equivalent — privileged, never expose it
+      to a browser) into `.env` as `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`.
+8. Run:
 
    ```powershell
    streamlit run app.py
    ```
 
-8. Open the local address shown in the terminal (usually
+9. Open the local address shown in the terminal (usually
    http://localhost:8501).
 
 ## Project structure
@@ -171,11 +183,11 @@ Cloud OAuth client configuration this requires.
 - `agent.py`: the LangGraph agent — builds the graph, connects to the MCP
   server, binds its tools, runs the agent/tools loop with retries, and keeps
   each session's conversation checkpointed so a plan can be refined later.
-- `memory_store.py`: long-term memory — reads/writes `travel_memory.json`
-  (past trips and their full plans), scoped per signed-in account.
+- `memory_store.py`: long-term memory — reads/writes the Supabase `trips`
+  table (past trips and their full plans), scoped per signed-in account.
 - `destination_tips.py`: the Destinations page's data layer — reads/writes
-  `destination_tips.json` (text stories) and saves uploaded photos under
-  `media/`.
+  the Supabase `destination_entries` table (text stories) and uploads
+  photos to the `destination-photos` Supabase Storage bucket.
 - `mcp_server.py`: the MCP server exposing `calculate_travel_budget` and
   `get_exchange_rate`.
 - `links.py`: builds real, pre-filled Google Flights / Booking.com search
@@ -210,23 +222,27 @@ sites.
   retries transient failures automatically before giving up).
 - The agent logs its graph steps, MCP tool calls and results via Python's
   `logging` module.
-- `travel_memory.json` (long-term memory) and `destination_tips.json`
-  (community tips) are local, per-installation, and git-ignored — neither is
-  committed to the repository.
+- Trips, destination stories and photos are **not** stored on local disk —
+  they live in a Supabase Postgres database and Storage bucket, so they
+  survive app restarts and redeploys (unlike a plain local JSON file would
+  on Streamlit Community Cloud's ephemeral filesystem).
 - Conversation memory for "refine this plan" lives in the app process's
-  memory only (not on disk); restarting the server starts every session's
-  conversation fresh, though past trips themselves stay in `travel_memory.json`.
-- `travel_memory.json` stores each traveler's email in plain text as the
-  record's `user_id` — acceptable for this project's scope, but it is real
+  memory only (not in Supabase); restarting the server starts every
+  session's conversation fresh, though past trips themselves are unaffected.
+- The `trips` table stores each traveler's email in plain text as the
+  row's `user_id` — acceptable for this project's scope, but it is real
   personal data, not encrypted at rest.
 - `.streamlit/secrets.toml` holds the Google OAuth client secret and must
   never be committed; it is git-ignored. On Streamlit Community Cloud, set
-  the same `[auth]` keys under the app's own Secrets settings instead (with
-  `redirect_uri` pointing at the deployed URL, not localhost).
-- Uploaded destination photos are saved to a local `media/` folder (also
-  git-ignored) and capped at 5 MB each. On Streamlit Community Cloud this
-  disk isn't persistent storage — it resets whenever the app restarts or
-  redeploys, same limitation `travel_memory.json` already has.
+  the same `[auth]` keys, plus `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`,
+  under the app's own Secrets settings instead (with `redirect_uri`
+  pointing at the deployed URL, not localhost).
+- Uploaded destination photos go straight to Supabase Storage (public
+  bucket `destination-photos`) and are capped at 5 MB each, enforced both
+  client-side and by the bucket's own size limit.
+- `SUPABASE_SERVICE_KEY` is a privileged key that bypasses Row Level
+  Security — it must only ever be used server-side (as this app does via
+  `.env` / Streamlit secrets), never shipped to a browser.
 - `get_exchange_rate` calls [frankfurter.dev](https://frankfurter.dev), a
   free, keyless, real exchange-rate API (European Central Bank reference
   rates) — the conversion it returns is live, not an estimate.
