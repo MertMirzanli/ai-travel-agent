@@ -5,7 +5,7 @@ import uuid
 from pathlib import Path
 
 MEMORY_FILE = Path(os.path.dirname(os.path.abspath(__file__))) / "travel_memory.json"
-MAX_ENTRIES = 20
+MAX_ENTRIES = 500
 DEFAULT_RECALL = 3
 
 
@@ -18,25 +18,37 @@ def _read_all() -> list[dict]:
         return []
 
 
-def recall_recent_trips(limit: int = DEFAULT_RECALL) -> list[dict]:
-    """Long-term memory read: past trips this traveler has planned before."""
-    return _read_all()[-limit:]
+def _for_user(user_id: str) -> list[dict]:
+    return [trip for trip in _read_all() if trip.get("user_id") == user_id]
 
 
-def recall_all_trips() -> list[dict]:
-    """All stored trips, most recent first, for the My Trips page."""
-    return list(reversed(_read_all()))
+def recall_recent_trips(user_id: str, limit: int = DEFAULT_RECALL) -> list[dict]:
+    """Long-term memory read: this traveler's own past trips, most recent last."""
+    return _for_user(user_id)[-limit:]
 
 
-def remember_trip(destination: str, origin: str, days: int, budget: float,
+def recall_all_trips(user_id: str) -> list[dict]:
+    """This traveler's own trips, most recent first, for the My Trips page."""
+    return list(reversed(_for_user(user_id)))
+
+
+def has_planned_trip(user_id: str, destination: str) -> bool:
+    """Whether this account has actually planned a trip to this destination
+    before — used to gate who may leave a destination tip."""
+    key = destination.strip().lower()
+    return any(trip["destination"].strip().lower() == key for trip in _for_user(user_id))
+
+
+def remember_trip(user_id: str, destination: str, origin: str, days: int, budget: float,
                    currency: str, interests: list[str], travel_style: str,
                    plan: str = "") -> None:
-    """Long-term memory write: persists this trip (plan included) to disk so a
-    future session (a new Streamlit run, possibly days later) can recall it
-    and revisit the full itinerary from the My Trips page."""
+    """Long-term memory write: persists this trip (plan included), scoped to
+    the signed-in account, so a future session — this traveler's, on any
+    device — can recall it and revisit the full itinerary."""
     entries = _read_all()
     entries.append({
         "id": str(uuid.uuid4()),
+        "user_id": user_id,
         "created_at": datetime.date.today().isoformat(),
         "destination": destination,
         "origin": origin,

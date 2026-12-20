@@ -26,17 +26,21 @@ def get_tips(destination: str) -> list[dict]:
     return _read_all().get(_key(destination), [])
 
 
-def add_tip(destination: str, author: str, text: str) -> None:
-    """Adds a short free-text tip for a destination. No accounts: the author
-    name is whatever the traveler types, defaulting to 'Anonymous traveler'."""
+def add_tip(destination: str, author: str, text: str, verified: bool = False) -> None:
+    """Adds a short free-text tip for a destination. `verified` should only
+    be True when the caller has confirmed (via memory_store.has_planned_trip)
+    that this account actually planned a trip to this destination before —
+    tips are gated on that in the UI, so random, uninformed opinions can't
+    be posted."""
     data = _read_all()
     key = _key(destination)
     tips = data.get(key, [])
     tips.append({
         "id": str(uuid.uuid4()),
-        "author": author.strip() or "Anonymous traveler",
+        "author": author.strip() or "A traveler",
         "text": text.strip(),
         "created_at": datetime.date.today().isoformat(),
+        "verified": verified,
     })
     data[key] = tips[-MAX_TIPS_PER_DESTINATION:]
     TIPS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

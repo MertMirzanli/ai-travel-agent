@@ -245,10 +245,10 @@ async def _run_agent_turn(thread_id: str, model: str, new_messages: list) -> dic
 async def _generate_travel_plan_async(
     destination: str, days: int, budget: float, interests: list[str],
     travel_style: str, currency: str, origin: str, start_date: datetime.date,
-    model: str, thread_id: str,
+    model: str, thread_id: str, user_id: str,
 ) -> AgentRunResult:
     return_date = start_date + datetime.timedelta(days=days)
-    past_trips = recall_recent_trips()
+    past_trips = recall_recent_trips(user_id)
 
     human_content = (
         f"Origin city: {origin or 'Not specified, assume a major hub nearby'}\n"
@@ -272,7 +272,7 @@ async def _generate_travel_plan_async(
         raise RuntimeError("Agent did not finish within the step limit. Try again.")
 
     plan_text = _extract_text(final_message.content)
-    remember_trip(destination, origin, days, budget, currency, interests, travel_style, plan_text)
+    remember_trip(user_id, destination, origin, days, budget, currency, interests, travel_style, plan_text)
 
     return AgentRunResult(plan=plan_text, steps=final_state["steps"], remembered_trips=past_trips)
 
@@ -291,7 +291,8 @@ def generate_travel_plan(destination: str, days: int, budget: float,
                          interests: list[str], travel_style: str,
                          currency: str = "EUR", origin: str = "",
                          start_date: datetime.date | None = None,
-                         thread_id: str | None = None) -> AgentRunResult:
+                         thread_id: str | None = None,
+                         user_id: str = "") -> AgentRunResult:
     if not os.getenv("GOOGLE_API_KEY"):
         raise RuntimeError("GOOGLE_API_KEY is missing. Add it to a local .env file.")
 
@@ -301,7 +302,7 @@ def generate_travel_plan(destination: str, days: int, budget: float,
 
     return asyncio.run(_generate_travel_plan_async(
         destination, days, budget, interests, travel_style, currency,
-        origin, start_date, model, thread_id,
+        origin, start_date, model, thread_id, user_id,
     ))
 
 
