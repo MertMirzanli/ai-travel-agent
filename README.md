@@ -18,6 +18,11 @@ product backlog behind every feature.
   calls on its own judgment — only when the destination's local currency
   differs from the traveler's budget currency — to quote the budget in
   local money at today's actual rate.
+- A real historical-weather tool (`get_climate_normals`) that looks up the
+  destination's actual average temperature and rainfall for the month of
+  travel, from the last few complete years, so packing advice is grounded
+  in real climate data instead of a guess. It's always presented as a
+  historical average, never as a forecast for the traveler's exact dates.
 - Real, live flight and hotel search links (Google Flights, Booking.com),
   pre-filled with the trip's origin, destination and dates.
 - Download the generated plan as a Markdown file.
@@ -60,17 +65,20 @@ Tools are not bound directly in-process. Instead:
 
 1. `agent.py` launches `mcp_server.py` as a subprocess (stdio transport) — a
    small [FastMCP](https://pypi.org/project/mcp/) server that exposes
-   `calculate_travel_budget` and `get_exchange_rate` as MCP tools.
+   `calculate_travel_budget`, `get_exchange_rate` and `get_climate_normals`
+   as MCP tools.
 2. It opens an MCP `ClientSession` to that subprocess and lists its tools
    via `langchain-mcp-adapters`, turning them into LangChain-compatible
    tools that the LangGraph `tools` node can call.
 
 This means the tools could be swapped for a remote MCP server, or reused by
 any other MCP-compatible client, without changing the agent's graph or
-prompting. Having two tools also means the model has a real choice to make:
-`get_exchange_rate` is only called when the destination's local currency
-differs from the traveler's budget currency — the trace panel shows exactly
-when (and why) it decided to.
+prompting. Having several tools also means the model has real choices to
+make: `get_exchange_rate` is only called when the destination's local
+currency differs from the traveler's budget currency, and `get_climate_normals`
+is always called once (for the departure month) to ground packing advice in
+real data — the trace panel shows exactly when (and why) each decision
+happened.
 
 **Observability**: every graph step is logged and shown in the in-app trace
 panel (see Features). The app also supports [LangSmith](https://smith.langchain.com)
@@ -188,8 +196,8 @@ Cloud OAuth client configuration this requires.
 - `destination_tips.py`: the Destinations page's data layer — reads/writes
   the Supabase `destination_entries` table (text stories) and uploads
   photos to the `destination-photos` Supabase Storage bucket.
-- `mcp_server.py`: the MCP server exposing `calculate_travel_budget` and
-  `get_exchange_rate`.
+- `mcp_server.py`: the MCP server exposing `calculate_travel_budget`,
+  `get_exchange_rate` and `get_climate_normals`.
 - `links.py`: builds real, pre-filled Google Flights / Booking.com search
   URLs from the trip's cities and dates.
 - `requirements.txt`: Python dependencies.
@@ -246,3 +254,9 @@ sites.
 - `get_exchange_rate` calls [frankfurter.dev](https://frankfurter.dev), a
   free, keyless, real exchange-rate API (European Central Bank reference
   rates) — the conversion it returns is live, not an estimate.
+- `get_climate_normals` calls [Open-Meteo](https://open-meteo.com)'s free,
+  keyless geocoding and historical-weather APIs. It averages the last 3
+  complete calendar years for the departure month — a real historical
+  average, not a forecast for the traveler's specific dates (no weather API
+  can predict months ahead), and the agent is instructed to phrase it that
+  way.
