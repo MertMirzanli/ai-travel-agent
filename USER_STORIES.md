@@ -218,7 +218,33 @@ filesystem.
 
 ---
 
-## Backlog — not yet scheduled (post-Sprint-6)
+## Epic 6 — Richer Agent Tooling (Sprint 7)
+
+### US-21: Get packing advice grounded in real weather, not a guess
+As a **traveler**, I want the plan's packing tips to reflect what the
+weather there is actually usually like in that month, so that "pack for
+the weather" advice is based on real data instead of the model's generic
+guess.
+
+- **Acceptance criteria**
+  - A `get_climate_normals` MCP tool returns real average high/low
+    temperature and average daily rainfall for the destination and the
+    departure month, computed from the last 3 complete calendar years
+    (via Open-Meteo's free, keyless geocoding + historical-weather APIs).
+  - The agent calls it once per plan and uses the real numbers in the
+    "Practical Travel Tips" section.
+  - It is always phrased as a historical average ("typically", "on
+    average"), never as a guaranteed forecast for the traveler's exact
+    dates — no weather API can predict months ahead, so the plan must not
+    imply it can.
+  - If the destination can't be geocoded or no historical data is found,
+    the tool returns an error and the agent skips weather-specific advice
+    rather than inventing numbers.
+- **Priority:** Should · **Points:** 3 · **Sprint:** 7 · **Status:** ✅ Done
+
+---
+
+## Backlog — not yet scheduled (post-Sprint-7)
 
 These are known, deliberately out of scope for Sprints 1–5:
 
@@ -239,4 +265,4 @@ These are known, deliberately out of scope for Sprints 1–5:
 ---
 
 *Maintained by Mert Mirzanlı (Product Owner / Scrum Master role) on behalf
-of the team. Updated as of Sprint 6, 20 Dec 2026.*
+of the team. Updated as of Sprint 7, 20 Dec 2026.*

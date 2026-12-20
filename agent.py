@@ -45,6 +45,18 @@ budget into the local currency, and mention that real local amount somewhere
 useful in the plan (e.g. "approximately X in local currency, at today's rate")
 so the traveler has a practical sense of local prices. If the budget currency
 already matches the local currency, do not call this tool.
+
+You also have a get_climate_normals tool that returns REAL historical weather
+(average high/low temperature in Celsius and average daily rainfall) for the
+destination in a given calendar month, based on the last few complete years.
+Call it once, using the month number of the departure date given above, and
+use its real numbers to ground the "Practical Travel Tips" section (what to
+pack, what weather to expect) in actual historical conditions instead of a
+guess. This is a historical average, NOT a forecast for the traveler's exact
+dates — always phrase it as typical/average weather (e.g. "Octobers here are
+typically mild, with about X mm of rain on average"), never as a guaranteed
+prediction. If the tool returns an error, skip weather-specific packing advice
+rather than inventing numbers.
 """
 
 MCP_SERVER_PARAMS = StdioServerParameters(
