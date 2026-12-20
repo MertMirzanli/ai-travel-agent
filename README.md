@@ -26,6 +26,14 @@ product backlog behind every feature.
   shows every reasoning/tool step with timing, instead of a black box.
 - Long-term memory across sessions: the agent recalls trips it planned for
   you before, even after the app has restarted.
+- **Refine the plan in plain words**: after a plan is generated, ask for a
+  change ("make day 2 more relaxed") and the agent updates it, continuing
+  the same conversation instead of starting over.
+- **My Trips page**: every trip you've planned (with its full itinerary) is
+  saved and browsable later, so closing the tab doesn't lose it.
+- **Community destination tips**: short, free-text tips other travelers left
+  for a destination, visible to anyone planning the same place — no account
+  needed to read or post.
 
 ## Architecture
 
@@ -72,15 +80,20 @@ same value as `LANGCHAIN_ENDPOINT`.
 
 **Memory** is split into two layers:
 
-- *Short-term*: each run is checkpointed in-memory (`MemorySaver`, keyed by
-  a per-browser-session `thread_id`) so the tool-calling loop for a single
-  plan keeps its own conversation state.
-- *Long-term*: `memory_store.py` persists a short summary of every trip
-  (destination, dates, budget, interests, style) to a local
-  `travel_memory.json` file. The next time a plan is generated — even in a
-  brand new Streamlit session, possibly days later — the agent reads the
-  last few trips and is told about them, and the UI shows a note when it
-  recognizes a returning traveler.
+- *Short-term (conversation memory)*: each browser session's full
+  conversation — the original request, every tool call, and the generated
+  plan — is checkpointed in-memory (`MemorySaver`, keyed by a per-session
+  `thread_id`) and kept for as long as the app keeps running. This is what
+  makes "refine this plan" work: a follow-up request continues the same
+  thread instead of starting a blank conversation, so the agent only
+  changes what was asked and keeps the rest.
+- *Long-term (cross-session memory)*: `memory_store.py` persists every trip
+  (destination, dates, budget, interests, style, and the full generated
+  plan) to a local `travel_memory.json` file. The next time a plan is
+  generated — even in a brand new Streamlit session, possibly days later —
+  the agent reads the last few trips and is told about them, the UI shows a
+  note when it recognizes a returning traveler, and the My Trips page lists
+  every saved trip with its itinerary.
 
 **Robustness**: Gemini calls are retried up to 3 times with exponential
 backoff before failing, since transient 429/503 errors are common on the
@@ -117,11 +130,16 @@ free tier; the UI still surfaces a clear error if every attempt fails.
 
 ## Project structure
 
-- `app.py`: Streamlit welcome screen, trip-planning form, results, agent
-  trace panel, download button, and the "Book your trip" flight/hotel links.
+- `app.py`: Streamlit welcome screen, trip-planning form, results, the
+  refine-this-plan form, agent trace panel, download button, the "Book your
+  trip" flight/hotel links, the My Trips page, and community destination
+  tips.
 - `agent.py`: the LangGraph agent — builds the graph, connects to the MCP
-  server, binds its tools, and runs the agent/tools loop with retries.
-- `memory_store.py`: long-term memory — reads/writes `travel_memory.json`.
+  server, binds its tools, runs the agent/tools loop with retries, and keeps
+  each session's conversation checkpointed so a plan can be refined later.
+- `memory_store.py`: long-term memory — reads/writes `travel_memory.json`
+  (past trips and their full plans).
+- `destination_tips.py`: community tips — reads/writes `destination_tips.json`.
 - `mcp_server.py`: the MCP server exposing `calculate_travel_budget` and
   `get_exchange_rate`.
 - `links.py`: builds real, pre-filled Google Flights / Booking.com search
@@ -154,8 +172,12 @@ sites.
   retries transient failures automatically before giving up).
 - The agent logs its graph steps, MCP tool calls and results via Python's
   `logging` module.
-- `travel_memory.json` (long-term memory) is local, per-installation, and
-  git-ignored — it is not committed to the repository.
+- `travel_memory.json` (long-term memory) and `destination_tips.json`
+  (community tips) are local, per-installation, and git-ignored — neither is
+  committed to the repository.
+- Conversation memory for "refine this plan" lives in the app process's
+  memory only (not on disk); restarting the server starts every session's
+  conversation fresh, though past trips themselves stay in `travel_memory.json`.
 - `get_exchange_rate` calls [frankfurter.dev](https://frankfurter.dev), a
   free, keyless, real exchange-rate API (European Central Bank reference
   rates) — the conversion it returns is live, not an estimate.

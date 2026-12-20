@@ -55,6 +55,21 @@ MCP_SERVER_PARAMS = StdioServerParameters(
 MAX_LLM_ATTEMPTS = 3
 RETRY_BASE_DELAY_S = 1.5
 RECURSION_LIMIT = 16
+MAX_ACTIVE_THREADS = 50
+
+# Keeps each browser session's full conversation (including tool calls) in
+# memory for as long as this process runs, keyed by thread_id, so a later
+# "refine this plan" request continues the same conversation instead of
+# starting from a blank slate.
+_CHECKPOINTERS: dict[str, MemorySaver] = {}
+
+
+def _get_checkpointer(thread_id: str) -> MemorySaver:
+    if thread_id not in _CHECKPOINTERS:
+        if len(_CHECKPOINTERS) >= MAX_ACTIVE_THREADS:
+            _CHECKPOINTERS.pop(next(iter(_CHECKPOINTERS)))
+        _CHECKPOINTERS[thread_id] = MemorySaver()
+    return _CHECKPOINTERS[thread_id]
 
 
 class AgentState(TypedDict):
@@ -202,6 +217,31 @@ def _memory_prompt_block(past_trips: list[dict]) -> str:
     return "\n".join(lines)
 
 
+async def _run_agent_turn(thread_id: str, model: str, new_messages: list) -> dict:
+    """Runs one turn of the agent graph for this thread. The checkpointer is
+    reused across calls for the same thread_id, so new_messages are appended
+    to that thread's existing conversation (if any) rather than replacing it."""
+    llm = ChatGoogleGenerativeAI(model=model, temperature=0.5)
+
+    async with stdio_client(MCP_SERVER_PARAMS) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            tools = await load_mcp_tools(session)
+            tools_by_name = {tool.name: tool for tool in tools}
+            llm_with_tools = llm.bind_tools(tools)
+
+            graph = _build_graph(llm_with_tools, tools_by_name)
+            compiled = graph.compile(checkpointer=_get_checkpointer(thread_id))
+
+            config = {"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
+
+            try:
+                return await compiled.ainvoke({"messages": new_messages, "steps": []}, config=config)
+            except Exception as exc:
+                logger.error("Agent graph run failed: %s", exc)
+                raise RuntimeError(f"The agent could not complete the plan: {exc}") from exc
+
+
 async def _generate_travel_plan_async(
     destination: str, days: int, budget: float, interests: list[str],
     travel_style: str, currency: str, origin: str, start_date: datetime.date,
@@ -221,41 +261,30 @@ async def _generate_travel_plan_async(
         "Plan the trip and calculate its budget with the tool."
     )
 
-    llm = ChatGoogleGenerativeAI(model=model, temperature=0.5)
-
-    async with stdio_client(MCP_SERVER_PARAMS) as (read, write):
-        async with ClientSession(read, write) as session:
-            await session.initialize()
-            tools = await load_mcp_tools(session)
-            tools_by_name = {tool.name: tool for tool in tools}
-            llm_with_tools = llm.bind_tools(tools)
-
-            graph = _build_graph(llm_with_tools, tools_by_name)
-            compiled = graph.compile(checkpointer=MemorySaver())
-
-            initial_state = {
-                "messages": [
-                    SystemMessage(content=SYSTEM_PROMPT + _memory_prompt_block(past_trips)),
-                    HumanMessage(content=human_content),
-                ],
-                "steps": [],
-            }
-            config = {"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
-
-            try:
-                final_state = await compiled.ainvoke(initial_state, config=config)
-            except Exception as exc:
-                logger.error("Agent graph run failed: %s", exc)
-                raise RuntimeError(f"The agent could not complete the plan: {exc}") from exc
+    initial_messages = [
+        SystemMessage(content=SYSTEM_PROMPT + _memory_prompt_block(past_trips)),
+        HumanMessage(content=human_content),
+    ]
+    final_state = await _run_agent_turn(thread_id, model, initial_messages)
 
     final_message = final_state["messages"][-1]
     if final_message.tool_calls:
         raise RuntimeError("Agent did not finish within the step limit. Try again.")
 
     plan_text = _extract_text(final_message.content)
-    remember_trip(destination, origin, days, budget, currency, interests, travel_style)
+    remember_trip(destination, origin, days, budget, currency, interests, travel_style, plan_text)
 
     return AgentRunResult(plan=plan_text, steps=final_state["steps"], remembered_trips=past_trips)
+
+
+async def _refine_travel_plan_async(thread_id: str, feedback: str, model: str) -> AgentRunResult:
+    final_state = await _run_agent_turn(thread_id, model, [HumanMessage(content=feedback)])
+
+    final_message = final_state["messages"][-1]
+    if final_message.tool_calls:
+        raise RuntimeError("Agent did not finish within the step limit. Try again.")
+
+    return AgentRunResult(plan=_extract_text(final_message.content), steps=final_state["steps"])
 
 
 def generate_travel_plan(destination: str, days: int, budget: float,
@@ -274,3 +303,16 @@ def generate_travel_plan(destination: str, days: int, budget: float,
         destination, days, budget, interests, travel_style, currency,
         origin, start_date, model, thread_id,
     ))
+
+
+def refine_travel_plan(thread_id: str, feedback: str) -> AgentRunResult:
+    """Continues an existing plan's conversation with a free-text change
+    request (e.g. "make day 2 more relaxed"), reusing the full history the
+    agent already built up for this thread_id."""
+    if not os.getenv("GOOGLE_API_KEY"):
+        raise RuntimeError("GOOGLE_API_KEY is missing. Add it to a local .env file.")
+    if thread_id not in _CHECKPOINTERS:
+        raise RuntimeError("No existing plan found for this session to refine.")
+
+    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    return asyncio.run(_refine_travel_plan_async(thread_id, feedback, model))

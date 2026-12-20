@@ -3,3 +3,4 @@
 __pycache__/
 *.pyc
 travel_memory.json
+destination_tips.json

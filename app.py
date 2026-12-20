@@ -4,8 +4,10 @@ import uuid
 
 import streamlit as st
 
-from agent import generate_travel_plan
+from agent import generate_travel_plan, refine_travel_plan
+from destination_tips import add_tip, get_tips
 from links import booking_hotels_link, google_flights_link
+from memory_store import recall_all_trips
 
 st.set_page_config(page_title="AI Travel Planning Agent", page_icon="✈️", layout="wide")
 
@@ -66,6 +68,12 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 .trace-title { font-weight:600; color:#14213D; font-size:0.92rem; }
 .trace-time { font-family: 'SFMono-Regular', Consolas, monospace; font-size:0.72rem; color:#4A5568; background:#F2ECE0; padding:1px 8px; border-radius:6px; margin-left:auto; }
 .trace-detail { color:#4A5568; font-size:0.8rem; margin-top:0.3rem; font-family: 'SFMono-Regular', Consolas, monospace; line-height:1.5; word-break: break-word; }
+.top-nav { display:flex; justify-content:flex-end; gap:0.6rem; margin-bottom:0.6rem; }
+.trip-card-head { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:0.4rem; }
+.trip-card-head .dest { font-family:'Fraunces',serif; font-weight:600; font-size:1.08rem; color:#14213D; }
+.trip-card-head .date { font-size:0.76rem; color:#4A5568; }
+.tip-card .author { font-weight:600; color:#14213D; font-size:0.86rem; }
+.tip-card .date { font-size:0.72rem; color:#4A5568; margin-left:0.5rem; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -73,10 +81,50 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 
 if "started" not in st.session_state:
     st.session_state.started = False
+if "show_my_trips" not in st.session_state:
+    st.session_state.show_my_trips = False
 if "thread_id" not in st.session_state:
     st.session_state.thread_id = str(uuid.uuid4())
 
-if not st.session_state.started:
+nav_left, nav_plan, nav_trips = st.columns([6, 2, 2])
+with nav_plan:
+    if st.button("✈️ Plan a trip", use_container_width=True):
+        st.session_state.show_my_trips = False
+        st.rerun()
+with nav_trips:
+    if st.button("📖 My trips", use_container_width=True):
+        st.session_state.show_my_trips = True
+        st.rerun()
+
+if st.session_state.show_my_trips:
+    st.markdown(
+        '<p class="eyebrow">Your trips</p>'
+        '<div class="page-head"><h1>Every trip you\'ve planned here</h1>'
+        '<p class="lede">Nothing is lost when you close the tab — revisit any '
+        "past itinerary any time.</p></div>",
+        unsafe_allow_html=True,
+    )
+    trips = recall_all_trips()
+    if not trips:
+        st.info("You haven't planned a trip yet. Click \"Plan a trip\" above to create your first one.")
+    for trip in trips:
+        with st.container(border=True):
+            st.markdown(
+                '<div class="trip-card-head">'
+                f'<span class="dest">{html.escape(trip["destination"])}</span>'
+                f'<span class="date">{html.escape(trip.get("created_at", ""))}</span>'
+                "</div>",
+                unsafe_allow_html=True,
+            )
+            st.caption(
+                f"From {trip.get('origin') or '—'} · {trip['days']} days · "
+                f"{trip['budget']} {trip['currency']} · {trip['travel_style']} · "
+                f"{', '.join(trip['interests']) or 'General sightseeing'}"
+            )
+            if trip.get("plan"):
+                with st.expander("View itinerary"):
+                    st.markdown(trip["plan"])
+elif not st.session_state.started:
     st.markdown(
 """
 <p class="eyebrow">✈️ AI Travel Planning Agent</p>
@@ -258,6 +306,31 @@ else:
             mime="text/markdown",
         )
 
+        st.markdown("#### 💬 Refine this plan")
+        st.caption(
+            "Ask for a change in plain words — the agent remembers this plan "
+            "and will update it, not start over."
+        )
+        with st.form("refine_form", clear_on_submit=True):
+            refine_text = st.text_input(
+                "What would you like to change?",
+                placeholder='e.g. "Make day 2 more relaxed" or "suggest a cheaper hotel area"',
+                label_visibility="collapsed",
+            )
+            refine_submitted = st.form_submit_button("Update the plan")
+        if refine_submitted:
+            if not refine_text.strip():
+                st.warning("Type what you'd like to change first.")
+            else:
+                with st.spinner("Updating your plan..."):
+                    try:
+                        refined = refine_travel_plan(st.session_state.thread_id, refine_text.strip())
+                        st.session_state.plan = refined.plan
+                        st.session_state.agent_steps = refined.steps
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Could not update the plan: {exc}")
+
         if st.session_state.get("agent_steps"):
             with st.expander("🧩 Agent trace — full execution log"):
                 st.caption("Every reasoning step and tool call behind this plan, in the order it happened.")
@@ -300,3 +373,32 @@ else:
                 st.link_button("✈️ Search flights on Google Flights", flights_url, use_container_width=True)
             with col2:
                 st.link_button("🏨 Search hotels on Booking.com", hotels_url, use_container_width=True)
+
+        st.divider()
+        st.markdown(f"### 🗣️ Community tips for {st.session_state.destination}")
+        st.caption("Short tips other travelers left for this destination — no account needed to read or post.")
+        tips = get_tips(st.session_state.destination)
+        if not tips:
+            st.caption("No tips yet for this destination — be the first to leave one.")
+        for tip in tips:
+            with st.container(border=True):
+                st.markdown(
+                    '<div class="tip-card">'
+                    f'<span class="author">{html.escape(tip["author"])}</span>'
+                    f'<span class="date">{html.escape(tip["created_at"])}</span>'
+                    "</div>",
+                    unsafe_allow_html=True,
+                )
+                st.write(tip["text"])
+
+        with st.form("tip_form", clear_on_submit=True):
+            tip_author = st.text_input("Your name (optional)", placeholder="Anonymous traveler")
+            tip_text = st.text_area("Share a tip for other travelers heading here")
+            tip_submitted = st.form_submit_button("Post tip")
+        if tip_submitted:
+            if not tip_text.strip():
+                st.warning("Write something before posting.")
+            else:
+                add_tip(st.session_state.destination, tip_author, tip_text)
+                st.success("Thanks — your tip is now visible to others planning this destination.")
+                st.rerun()
