@@ -6,7 +6,7 @@ gives its customers an instant personal itinerary and budget estimate.
 Format: `As a <role>, I want <goal>, so that <benefit>.`
 Priority uses MoSCoW (Must / Should / Could / Won't). Points use a 1-5 scale
 (rough relative effort, not hours). Status reflects the real board as of
-today (25 Nov 2026).
+today (20 Dec 2026).
 
 ---
 
@@ -162,7 +162,63 @@ someone else for help.
 
 ---
 
-## Backlog — not yet scheduled (post-Sprint-5)
+## Epic 5 — Accounts & Community (Sprint 6)
+
+### US-17: Sign in with my Google account
+As a **traveler**, I want to sign in with my Google account, so that my
+trips are saved to me personally instead of just to this browser.
+
+- **Acceptance criteria**
+  - A "Sign in" button starts Google OAuth sign-in.
+  - Once signed in, the nav shows the traveler's name instead of "Sign in".
+  - Planning a trip, viewing My Trips, and posting a destination memory all
+    require being signed in first.
+- **Priority:** Must · **Points:** 5 · **Sprint:** 6 · **Status:** ✅ Done
+
+### US-18: See every trip I've ever planned, from any device
+As a **traveler**, I want My Trips to show every trip tied to my account
+rather than just this browser, so that I can find a past plan again from
+any device.
+
+- **Acceptance criteria**
+  - My Trips lists every trip whose account matches the signed-in
+    traveler's Google account, oldest-saved last.
+  - Each trip expands to show its full original itinerary.
+- **Priority:** Must · **Points:** 3 · **Sprint:** 6 · **Status:** ✅ Done
+
+### US-19: Share photos and stories about a destination I've actually been to
+As a **traveler**, I want a dedicated Destinations page where I can post
+photos and short stories about a place I've planned a trip to, so that
+other travelers see real impressions instead of generic marketing copy.
+
+- **Acceptance criteria**
+  - A "Destinations" page lists every destination with at least one
+    planned trip, showing a cover photo and trip count.
+  - Opening a destination shows a photo wall and text stories from
+    travelers who've been there.
+  - Posting a photo or story is gated: only an account that has planned a
+    trip to that exact destination can post, and its entry carries a
+    "Verified — planned this trip" badge.
+- **Priority:** Should · **Points:** 5 · **Sprint:** 6 · **Status:** ✅ Done
+
+### US-20 (technical): Persist trips and destination memories beyond the app's own disk
+As a **developer**, I want trip and destination data stored in a real
+database and object storage instead of local files, so that data survives
+app restarts and redeploys on Streamlit Community Cloud's ephemeral
+filesystem.
+
+- **Acceptance criteria**
+  - Trips and destination entries live in a Supabase Postgres database;
+    uploaded photos live in Supabase Storage with a public URL.
+  - All existing behavior (per-account scoping, the "planned this trip"
+    posting gate) works unchanged against the new storage layer.
+  - Unit tests run fully offline against a fake Supabase client — no live
+    credentials needed to run the suite.
+- **Priority:** Must · **Points:** 5 · **Sprint:** 6 · **Status:** ✅ Done
+
+---
+
+## Backlog — not yet scheduled (post-Sprint-6)
 
 These are known, deliberately out of scope for Sprints 1–5:
 
@@ -173,7 +229,8 @@ These are known, deliberately out of scope for Sprints 1–5:
   live prices (not the model's trained-in estimate), so that the numbers
   are verified, not just plausible. *(Won't — this sprint cycle)*
 - **US-15:** As a traveler, I want a more polished, modern interface.
-  *(Won't — this sprint cycle)*
+  *(Partially delivered via the Destinations page's scrapbook-style
+  redesign in Sprint 6; a full site-wide redesign remains backlog.)*
 - **US-16:** As a traveler, I want to reach the app on a permanent public
   URL rather than a developer's local machine. *(Partially delivered via a
   Streamlit Community Cloud deployment; a fuller production deployment
@@ -182,4 +239,4 @@ These are known, deliberately out of scope for Sprints 1–5:
 ---
 
 *Maintained by Mert Mirzanlı (Product Owner / Scrum Master role) on behalf
-of the team. Updated as of Sprint 2, 25 Nov 2026.*
+of the team. Updated as of Sprint 6, 20 Dec 2026.*
