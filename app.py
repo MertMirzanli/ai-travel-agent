@@ -15,86 +15,108 @@ st.set_page_config(page_title="AI Travel Planning Agent", page_icon="✈️", la
 st.markdown(
 """
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Work+Sans:wght@400;500;600;700&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&family=Work+Sans:wght@400;500;600;700&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
-.block-container { padding-top: 5rem; max-width: 1040px; margin-left: auto; margin-right: auto; }
+:root {
+  --ink: #3A2E25;
+  --ink-soft: #7C6B5B;
+  --paper: #FBF5E9;
+  --paper-warm: #F1E3C8;
+  --paper-card: #FFFDF7;
+  --accent: #C2410C;
+  --accent-soft: rgba(194,65,12,.14);
+  --sage: #5B7553;
+  --sage-soft: rgba(91,117,83,.16);
+  --line: rgba(58,46,37,.16);
+  --shadow: rgba(58,46,37,.28);
+}
+.block-container { padding-top: 4.4rem; max-width: 1040px; margin-left: auto; margin-right: auto; }
 html, body, [class*="css"] { font-family: 'Work Sans', sans-serif; }
-h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; font-weight: 600; letter-spacing: -0.01em; }
-table { border-radius: 10px; overflow: hidden; box-shadow: 0 10px 24px -12px rgba(20,33,61,.25); }
-thead tr th { background-color: #14213D !important; color: #FBFBF8 !important; }
-tbody tr:nth-child(even) { background-color: #F2ECE0; }
-.eyebrow { font-weight: 600; font-size: 0.78rem; letter-spacing: 0.12em; text-transform: uppercase; color: #C2410C; }
+h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
+hr { border-top: 2px dashed var(--line) !important; margin: 1.6rem 0 !important; }
+table { border-radius: 10px; overflow: hidden; box-shadow: 0 10px 24px -12px var(--shadow); }
+thead tr th { background-color: var(--ink) !important; color: var(--paper) !important; }
+tbody tr:nth-child(even) { background-color: var(--paper-warm); }
+.eyebrow { font-weight: 700; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); display:flex; align-items:center; gap:6px; }
+.eyebrow::before { content:'✦'; font-size:0.7rem; }
+.brand { display:flex; align-items:center; height:100%; gap:0.45rem; padding-left:0.2rem; }
+.brand .mark { font-size:1.5rem; display:inline-block; transform: rotate(-10deg); }
+.brand .word { font-family:'Caveat', cursive; font-weight:700; font-size:1.7rem; color:var(--ink); line-height:1; }
 .hero-grid { display:flex; gap:2.5rem; align-items:center; padding: 1.5rem 0 1rem 0; flex-wrap: wrap; }
 .hero-text { flex: 1.1; min-width: 300px; }
 .hero-text h1 { font-size: 2.7rem; margin: 0.5rem 0 1rem 0; line-height: 1.12; }
-.hero-text h1 em { font-style: italic; color: #C2410C; }
-.hero-text p.lede { font-size: 1.08rem; color: #4A5568; max-width: 46ch; }
+.hero-text h1 em { font-style: normal; font-family:'Caveat', cursive; font-weight:700; color: var(--accent); }
+.hero-text p.lede { font-size: 1.08rem; color: var(--ink-soft); max-width: 46ch; }
 .hero-meta { display:flex; gap: 1.8rem; margin-top: 1.6rem; flex-wrap: wrap; }
-.hero-meta div { font-size: 0.82rem; color: #4A5568; }
-.hero-meta strong { display:block; font-family: 'Fraunces', serif; font-size: 1.4rem; color:#14213D; font-weight: 600; }
-.preview-card { flex: 0.9; min-width: 280px; background:#fff; border:1px solid rgba(20,33,61,.13); border-radius: 20px; padding: 1.3rem 1.3rem 1.1rem 1.3rem; box-shadow: 0 30px 60px -28px rgba(20,33,61,.35); }
+.hero-meta div { font-size: 0.82rem; color: var(--ink-soft); }
+.hero-meta strong { display:block; font-family: 'Fraunces', serif; font-size: 1.4rem; color:var(--ink); font-weight: 600; }
+.preview-card { position:relative; flex: 0.9; min-width: 280px; background:var(--paper-card); border:1px solid var(--line); border-radius: 16px; padding: 1.3rem 1.3rem 1.1rem 1.3rem; box-shadow: 0 30px 60px -28px var(--shadow); transform: rotate(1deg); }
+.preview-card::before { content:''; position:absolute; top:-13px; left:34px; width:64px; height:24px; background: rgba(194,65,12,.22); border:1px solid rgba(194,65,12,.3); transform: rotate(-4deg); border-radius:2px; }
 .preview-top { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom: 0.8rem; }
-.preview-top .dest { font-family:'Fraunces',serif; font-size:1.2rem; font-weight:600; color:#14213D; }
-.preview-top .route { font-size:0.78rem; color:#4A5568; margin-top:2px; }
-.good-pill { background: rgba(46,196,182,.18); color:#0E7C6B; border-radius:999px; padding:4px 11px; font-size:0.72rem; font-weight:600; white-space:nowrap; }
+.preview-top .dest { font-family:'Fraunces',serif; font-size:1.2rem; font-weight:600; color:var(--ink); }
+.preview-top .route { font-size:0.78rem; color:var(--ink-soft); margin-top:2px; }
+.good-pill { background: var(--sage-soft); color:var(--sage); border-radius:999px; padding:4px 11px; font-size:0.72rem; font-weight:600; white-space:nowrap; }
 .mini-budget { width:100%; border-collapse:collapse; font-size:0.82rem; }
-.mini-budget td { padding: 6px 2px; border-bottom:1px solid rgba(20,33,61,.1); color:#4A5568; }
+.mini-budget td { padding: 6px 2px; border-bottom:1px solid var(--line); color:var(--ink-soft); }
 .mini-budget td:last-child { text-align:right; }
-.mini-budget tr.total td { font-weight:700; color:#14213D; border-bottom:none; }
+.mini-budget tr.total td { font-weight:700; color:var(--ink); border-bottom:none; }
 .mini-chip-row { display:flex; gap:8px; margin-top:0.9rem; }
-.mini-chip { flex:1; text-align:center; border:1px solid rgba(20,33,61,.13); border-radius:10px; padding:7px; font-size:0.78rem; font-weight:600; color:#14213D; }
+.mini-chip { flex:1; text-align:center; border:1px solid var(--line); border-radius:10px; padding:7px; font-size:0.78rem; font-weight:600; color:var(--ink); }
 .steps-row { display:flex; gap:1.2rem; margin-top:0.5rem; flex-wrap: wrap; }
-.step-card { flex:1; min-width:220px; background:#fff; border:1px solid rgba(20,33,61,.12); border-radius:16px; padding:1.3rem 1.2rem; box-shadow: 0 16px 32px -22px rgba(20,33,61,.3); }
-.step-card .num { width:30px; height:30px; border-radius:50%; background:#F2ECE0; display:flex; align-items:center; justify-content:center; font-family:'Fraunces',serif; font-weight:600; color:#C2410C; margin-bottom:0.8rem; }
+.step-card { flex:1; min-width:220px; background:var(--paper-card); border:1px solid var(--line); border-radius:16px; padding:1.3rem 1.2rem; box-shadow: 0 16px 32px -22px var(--shadow); }
+.step-card .num { width:32px; height:32px; border-radius:50%; background:var(--paper-warm); display:flex; align-items:center; justify-content:center; font-family:'Caveat',cursive; font-weight:700; font-size:1.3rem; color:var(--accent); margin-bottom:0.8rem; transform: rotate(-6deg); }
 .step-card h3 { font-size:1.02rem; margin:0; }
-.step-card p { color:#4A5568; font-size:0.88rem; margin-top:0.4rem; }
+.step-card p { color:var(--ink-soft); font-size:0.88rem; margin-top:0.4rem; }
 .page-head h1 { font-size: 2.1rem; margin: 0.4rem 0 0.5rem 0; }
-.page-head p.lede { color:#4A5568; font-size:1.02rem; max-width:60ch; margin:0; }
-.section-label { font-weight:600; font-size:0.74rem; letter-spacing:0.1em; text-transform:uppercase; color:#C2410C; margin: 0.2rem 0 0.7rem 0; }
-.trip-summary { display:flex; flex-wrap:wrap; background:#fff; border:1px solid rgba(20,33,61,.13); border-radius:18px; overflow:hidden; box-shadow: 0 20px 40px -26px rgba(20,33,61,.3); margin-bottom: 1.6rem; }
-.trip-summary .cell { flex:1; min-width:150px; padding: 1.1rem 1.3rem; border-right:1px solid rgba(20,33,61,.1); }
+.page-head p.lede { color:var(--ink-soft); font-size:1.02rem; max-width:60ch; margin:0; }
+.section-label { font-weight:700; font-size:0.74rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--accent); margin: 0.2rem 0 0.7rem 0; }
+.trip-summary { display:flex; flex-wrap:wrap; background:var(--paper-card); border:1px solid var(--line); border-radius:16px; overflow:hidden; box-shadow: 0 20px 40px -26px var(--shadow); margin-bottom: 1.6rem; }
+.trip-summary .cell { flex:1; min-width:150px; padding: 1.1rem 1.3rem; border-right:1px solid var(--line); }
 .trip-summary .cell:last-child { border-right:none; }
-.trip-summary .cell .k { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.08em; color:#4A5568; font-weight:600; }
-.trip-summary .cell .v { font-family:'Fraunces',serif; font-size:1.12rem; color:#14213D; font-weight:600; margin-top:3px; }
+.trip-summary .cell .k { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--ink-soft); font-weight:600; }
+.trip-summary .cell .v { font-family:'Fraunces',serif; font-size:1.12rem; color:var(--ink); font-weight:600; margin-top:3px; }
 .trace-timeline { position:relative; padding-left: 1.6rem; margin-top: 0.4rem; }
 .trace-step { position:relative; padding-bottom: 1.35rem; }
 .trace-step:last-child { padding-bottom: 0; }
-.trace-step::before { content:''; position:absolute; left:-1.35rem; top:0.3rem; width:9px; height:9px; border-radius:50%; background:#C2410C; box-shadow: 0 0 0 3px rgba(194,65,12,.15); }
-.trace-step::after { content:''; position:absolute; left:-1.11rem; top:1rem; bottom:-0.25rem; width:1px; background:rgba(20,33,61,.14); }
+.trace-step::before { content:''; position:absolute; left:-1.35rem; top:0.3rem; width:9px; height:9px; border-radius:50%; background:var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.trace-step::after { content:''; position:absolute; left:-1.11rem; top:1rem; bottom:-0.25rem; width:1px; background:var(--line); }
 .trace-step:last-child::after { display:none; }
 .trace-head { display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; }
 .trace-kind { font-size:0.62rem; text-transform:uppercase; letter-spacing:0.07em; font-weight:700; padding:2px 8px; border-radius:999px; }
-.trace-kind.agent { background: rgba(46,196,182,.18); color:#0E7C6B; }
-.trace-kind.tool { background: rgba(194,65,12,.13); color:#C2410C; }
-.trace-title { font-weight:600; color:#14213D; font-size:0.92rem; }
-.trace-time { font-family: 'SFMono-Regular', Consolas, monospace; font-size:0.72rem; color:#4A5568; background:#F2ECE0; padding:1px 8px; border-radius:6px; margin-left:auto; }
-.trace-detail { color:#4A5568; font-size:0.8rem; margin-top:0.3rem; font-family: 'SFMono-Regular', Consolas, monospace; line-height:1.5; word-break: break-word; }
-.top-nav { display:flex; justify-content:flex-end; gap:0.6rem; margin-bottom:0.6rem; }
+.trace-kind.agent { background: var(--sage-soft); color:var(--sage); }
+.trace-kind.tool { background: var(--accent-soft); color:var(--accent); }
+.trace-title { font-weight:600; color:var(--ink); font-size:0.92rem; }
+.trace-time { font-family: 'SFMono-Regular', Consolas, monospace; font-size:0.72rem; color:var(--ink-soft); background:var(--paper-warm); padding:1px 8px; border-radius:6px; margin-left:auto; }
+.trace-detail { color:var(--ink-soft); font-size:0.8rem; margin-top:0.3rem; font-family: 'SFMono-Regular', Consolas, monospace; line-height:1.5; word-break: break-word; }
 .trip-card-head { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:0.4rem; }
-.trip-card-head .dest { font-family:'Fraunces',serif; font-weight:600; font-size:1.08rem; color:#14213D; }
-.trip-card-head .date { font-size:0.76rem; color:#4A5568; }
-.tip-card .author { font-weight:600; color:#14213D; font-size:0.86rem; }
-.tip-card .date { font-size:0.72rem; color:#4A5568; margin-left:0.5rem; }
-.dest-board { background-image: radial-gradient(rgba(20,33,61,.05) 1px, transparent 1px); background-size: 14px 14px; background-color: #F2ECE0; border-radius: 22px; padding: 1.8rem 1.6rem; margin-top: 0.6rem; }
+.trip-card-head .dest { font-family:'Fraunces',serif; font-weight:600; font-size:1.08rem; color:var(--ink); }
+.trip-card-head .date { font-size:0.76rem; color:var(--ink-soft); }
+.dest-board { background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 14px 14px; background-color: var(--paper-warm); border-radius: 22px; padding: 1.8rem 1.6rem; margin-top: 0.6rem; }
 .dest-grid { display:flex; flex-wrap:wrap; gap: 1.3rem; }
-.dest-card { background:#fff; border-radius:12px; padding: 0.9rem 0.9rem 1.1rem 0.9rem; width: 206px; box-shadow: 0 16px 30px -18px rgba(20,33,61,.4); transform: rotate(-1.4deg); }
+.dest-card { position:relative; background:var(--paper-card); border-radius:12px; padding: 0.9rem 0.9rem 1.1rem 0.9rem; width: 206px; box-shadow: 0 16px 30px -18px var(--shadow); transform: rotate(-1.4deg); }
+.dest-card::before { content:''; position:absolute; top:-9px; left:50%; margin-left:-24px; width:48px; height:17px; background: rgba(194,65,12,.22); border:1px solid rgba(194,65,12,.3); transform: rotate(-3deg); border-radius:2px; }
 .dest-card:nth-child(3n+2) { transform: rotate(1.3deg); }
+.dest-card:nth-child(3n+2)::before { transform: rotate(3deg); background: var(--sage-soft); border-color: rgba(91,117,83,.3); }
 .dest-card:nth-child(3n) { transform: rotate(-0.6deg); }
-.dest-card .cover { width:100%; aspect-ratio: 4/3; object-fit:cover; border-radius:6px; margin-bottom:0.7rem; background:#F2ECE0; display:block; }
-.dest-card .name { font-family:'Fraunces',serif; font-weight:600; color:#14213D; font-size:1.02rem; line-height:1.2; }
-.dest-card .count { font-family:'Caveat', cursive; font-size:1.35rem; color:#C2410C; margin-top:2px; }
-.polaroid-wall { display:flex; flex-wrap:wrap; gap: 0.6rem 1.2rem; margin: 0.8rem 0 1.2rem 0; }
-.polaroid { background:#fff; padding: 9px 9px 30px 9px; border-radius:2px; box-shadow: 0 12px 24px -14px rgba(20,33,61,.45); }
-.polaroid.rot-l { transform: rotate(-3.2deg); }
-.polaroid.rot-r { transform: rotate(2.6deg); }
-.polaroid.rot-s { transform: rotate(-0.8deg); }
-.polaroid img { width: 210px; height:210px; object-fit:cover; display:block; border-radius:1px; }
-.polaroid .caption { font-family:'Caveat', cursive; font-size:1.2rem; color:#14213D; margin-top:7px; text-align:center; line-height:1.15; }
-.memory-note { background:#FFFBF0; border:1px solid rgba(194,65,12,.16); border-radius:4px; padding:0.85rem 1.05rem; margin-bottom:0.7rem; box-shadow: 0 8px 18px -14px rgba(20,33,61,.3); }
-.memory-note .meta { font-family:'Work Sans', sans-serif; font-size:0.68rem; color:#4A5568; text-transform:uppercase; letter-spacing:.06em; margin-bottom:5px; display:flex; gap:0.5rem; align-items:center; }
-.memory-note .meta .verified { color:#0E7C6B; font-weight:700; }
-.memory-note .text { font-family:'Caveat', cursive; font-size:1.3rem; line-height:1.3; color:#14213D; }
-.locked-note { background:rgba(20,33,61,.05); border:1px dashed rgba(20,33,61,.22); border-radius:10px; padding:0.9rem 1.1rem; font-size:0.86rem; color:#4A5568; }
+.dest-card .cover { width:100%; aspect-ratio: 4/3; object-fit:cover; border-radius:6px; margin-bottom:0.7rem; background:var(--paper-warm); display:block; }
+.dest-card .name { font-family:'Fraunces',serif; font-weight:600; color:var(--ink); font-size:1.02rem; line-height:1.2; }
+.dest-card .count { font-family:'Caveat', cursive; font-size:1.35rem; color:var(--accent); margin-top:2px; }
+.memory-grid { display:flex; flex-wrap:wrap; gap: 1.4rem; margin: 0.8rem 0 1.2rem 0; align-items:flex-start; }
+.memory-card { background:#fff; padding: 10px 10px 14px 10px; border-radius:4px; box-shadow: 0 14px 26px -16px var(--shadow); width: 228px; }
+.memory-card.rot-l { transform: rotate(-2.6deg); }
+.memory-card.rot-r { transform: rotate(2.1deg); }
+.memory-card.rot-s { transform: rotate(-0.7deg); }
+.memory-card img { width: 100%; height:188px; object-fit:cover; display:block; border-radius:1px; margin-bottom: 10px; }
+.memory-card .text { font-family:'Caveat', cursive; font-size:1.3rem; line-height:1.26; color:var(--ink); margin: 2px 2px 8px 2px; }
+.memory-card .meta { font-family:'Work Sans', sans-serif; font-size:0.66rem; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.05em; display:flex; gap:0.4rem; align-items:center; flex-wrap:wrap; padding: 0 2px; }
+.memory-card .meta .verified { color:var(--sage); font-weight:700; }
+.memory-card.text-only { background:#FFFBF0; border:1px solid rgba(194,65,12,.18); box-shadow: 0 8px 18px -14px var(--shadow); }
+.locked-note { background: rgba(58,46,37,.05); border:1px dashed rgba(58,46,37,.26); border-radius:10px; padding:0.9rem 1.1rem; font-size:0.86rem; color:var(--ink-soft); }
+.pin-card { position:relative; background: var(--sage-soft); border:1px solid rgba(91,117,83,.3); border-radius:14px; padding:0.9rem 1.3rem; margin: 1.6rem 0 0.9rem 0; transform: rotate(-0.4deg); }
+.pin-card::before { content:'📌'; position:absolute; top:-11px; left:22px; font-size:1.2rem; transform: rotate(-12deg); }
+.pin-card h4 { font-family:'Fraunces',serif; font-weight:600; color:var(--ink); margin:0 0 0.2rem 0; font-size:1.1rem; }
+.pin-card p { color:var(--ink-soft); font-size:0.86rem; margin:0; }
+div[data-testid="stForm"] { background: var(--paper-card); border:1.5px dashed rgba(194,65,12,.35); border-radius:16px; padding:1.3rem 1.4rem 0.3rem 1.4rem; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -112,6 +134,11 @@ if "thread_id" not in st.session_state:
     st.session_state.thread_id = str(uuid.uuid4())
 
 nav_left, nav_plan, nav_trips, nav_dest, nav_account = st.columns([2, 2, 2, 2, 2])
+with nav_left:
+    st.markdown(
+        '<div class="brand"><span class="mark">🧭</span><span class="word">Travel Agent</span></div>',
+        unsafe_allow_html=True,
+    )
 with nav_plan:
     if st.button("✈️ Plan a trip", use_container_width=True):
         st.session_state.show_my_trips = False
@@ -173,43 +200,40 @@ if st.session_state.show_destinations:
         except RuntimeError as exc:
             st.error(f"Could not load destination memories: {exc}")
             entries = []
-        photo_entries = [e for e in entries if e.get("photo_url")]
-        text_entries = [e for e in entries if e.get("text")]
 
+        st.markdown('<p class="section-label">📖 Travelers\' memories</p>', unsafe_allow_html=True)
         st.markdown('<div class="dest-board">', unsafe_allow_html=True)
-        if photo_entries:
-            st.markdown('<p class="section-label">📸 Photo wall</p>', unsafe_allow_html=True)
+        if not entries:
+            st.caption("No memories yet for this destination — be the first to share one.")
+        else:
             rotations = ["rot-l", "rot-r", "rot-s"]
-            tiles = []
-            for i, entry in enumerate(photo_entries):
-                caption = html.escape(entry["author"])
-                photo_url = html.escape(entry["photo_url"])
-                tiles.append(
-                    f'<div class="polaroid {rotations[i % 3]}">'
-                    f'<img src="{photo_url}" />'
-                    f'<div class="caption">{caption}</div>'
-                    "</div>"
+            cards = []
+            for i, entry in enumerate(entries):
+                author = html.escape(entry["author"])
+                badge = ' <span class="verified">· ✓ planned this trip</span>' if entry.get("verified") else ""
+                meta = f'<div class="meta">{author}{badge}<span>· {html.escape(entry.get("created_at", ""))}</span></div>'
+                photo_html = ""
+                if entry.get("photo_url"):
+                    photo_html = f'<img src="{html.escape(entry["photo_url"])}" />'
+                text_html = ""
+                card_class = "memory-card"
+                if entry.get("text"):
+                    text_html = f'<div class="text">{html.escape(entry["text"])}</div>'
+                    if not entry.get("photo_url"):
+                        card_class += " text-only"
+                cards.append(
+                    f'<div class="{card_class} {rotations[i % 3]}">{photo_html}{text_html}{meta}</div>'
                 )
-            st.markdown(f'<div class="polaroid-wall">{"".join(tiles)}</div>', unsafe_allow_html=True)
-
-        st.markdown('<p class="section-label">💬 Stories</p>', unsafe_allow_html=True)
-        if not text_entries:
-            st.caption("No stories yet for this destination — be the first to share one.")
-        for entry in text_entries:
-            badge = ' <span class="verified">· ✓ Planned this trip</span>' if entry.get("verified") else ""
-            st.markdown(
-                '<div class="memory-note">'
-                f'<div class="meta">{html.escape(entry["author"])}{badge}'
-                f'<span>· {html.escape(entry["created_at"])}</span></div>'
-                f'<div class="text">{html.escape(entry["text"])}</div>'
-                "</div>",
-                unsafe_allow_html=True,
-            )
+            st.markdown(f'<div class="memory-grid">{"".join(cards)}</div>', unsafe_allow_html=True)
         st.markdown("</div>", unsafe_allow_html=True)
 
-        st.write("")
         if has_planned_trip(user_id, destination):
-            st.markdown("#### Share a memory from your trip")
+            st.markdown(
+                '<div class="pin-card"><h4>Share a memory from your trip</h4>'
+                "<p>A photo, a few lines, or both — the next traveler to "
+                f"{html.escape(destination)} will see it here.</p></div>",
+                unsafe_allow_html=True,
+            )
             with st.form("memory_form", clear_on_submit=True):
                 memory_text = st.text_area("A story, a tip, whatever's worth passing on")
                 memory_photo = st.file_uploader("A photo (optional)", type=["png", "jpg", "jpeg", "webp"])
