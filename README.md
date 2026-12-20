@@ -31,9 +31,13 @@ product backlog behind every feature.
   the same conversation instead of starting over.
 - **My Trips page**: every trip you've planned (with its full itinerary) is
   saved and browsable later, so closing the tab doesn't lose it.
-- **Community destination tips**: short, free-text tips other travelers left
-  for a destination, visible to anyone planning the same place — no account
-  needed to read or post.
+- **Community destination tips, verified by real travel**: short, free-text
+  tips other travelers left for a destination — but only an account that has
+  actually planned a trip there through this agent can post one, so tips
+  can't come from people who've never been.
+- **Google sign-in**: trips and tips are tied to a real account (via
+  Streamlit's native `st.login()`), not a random browser session — sign in
+  on any device and your trips follow you.
 
 ## Architecture
 
@@ -99,6 +103,16 @@ same value as `LANGCHAIN_ENDPOINT`.
 backoff before failing, since transient 429/503 errors are common on the
 free tier; the UI still surfaces a clear error if every attempt fails.
 
+**Accounts**: the app uses Streamlit's built-in `st.login()` / `st.user`
+(OIDC, via Google) instead of a custom password system. Planning a trip, the
+My Trips page, and posting a destination tip all require being signed in.
+The traveler's Google email is used as the `user_id` that scopes
+`travel_memory.json` entries and gates `destination_tips.json` posts — so
+"My Trips" is genuinely per-account (not per-browser), and a tip can only be
+posted by an account that has `has_planned_trip()` that exact destination.
+No password is ever handled by this app; see Setup for the one-time Google
+Cloud OAuth client configuration this requires.
+
 ## Setup (Windows PowerShell)
 
 1. Install Python 3.10+.
@@ -119,13 +133,32 @@ free tier; the UI still surfaces a clear error if every attempt fails.
 5. Copy `.env.example` to `.env` and add your own Gemini API key (Google AI
    Studio). Do not publish `.env`. Optionally also add a free
    [LangSmith](https://smith.langchain.com) API key to enable tracing.
-6. Run:
+6. Set up Google sign-in (required — the app gates trip planning behind
+   `st.login()`):
+   1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
+      create a project, then go to **Google Auth Platform** and configure
+      the OAuth consent screen (External, any app name, your own email as
+      support/contact).
+   2. Under **Clients**, create an OAuth client of type **Web application**,
+      with an authorized redirect URI of `http://localhost:8501/oauth2callback`
+      for local dev (add your deployed URL + `/oauth2callback` too, e.g.
+      `https://your-app.streamlit.app/oauth2callback`, once deployed).
+   3. Copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml`
+      and fill in `client_id` / `client_secret` from that OAuth client, and
+      any random string for `cookie_secret`. Never commit this file (it's
+      git-ignored).
+   4. While the consent screen is in **Testing** mode (the default), only
+      Google accounts added as test users (Audience → Test users) can sign
+      in. Publish to **Production** to let anyone sign in — they'll see a
+      "Google hasn't verified this app" warning first, which is expected and
+      harmless for an app that only requests basic profile/email access.
+7. Run:
 
    ```powershell
    streamlit run app.py
    ```
 
-7. Open the local address shown in the terminal (usually
+8. Open the local address shown in the terminal (usually
    http://localhost:8501).
 
 ## Project structure
@@ -138,7 +171,7 @@ free tier; the UI still surfaces a clear error if every attempt fails.
   server, binds its tools, runs the agent/tools loop with retries, and keeps
   each session's conversation checkpointed so a plan can be refined later.
 - `memory_store.py`: long-term memory — reads/writes `travel_memory.json`
-  (past trips and their full plans).
+  (past trips and their full plans), scoped per signed-in account.
 - `destination_tips.py`: community tips — reads/writes `destination_tips.json`.
 - `mcp_server.py`: the MCP server exposing `calculate_travel_budget` and
   `get_exchange_rate`.
@@ -147,6 +180,8 @@ free tier; the UI still surfaces a clear error if every attempt fails.
 - `requirements.txt`: Python dependencies.
 - `.env.example`: API configuration template (no real secrets).
 - `.streamlit/config.toml`: the app's color theme.
+- `.streamlit/secrets.toml.example`: template for the Google OAuth
+  credentials `st.login()` needs (copy to `secrets.toml`, never commit it).
 - `USER_STORIES.md`: the product backlog (user stories, acceptance
   criteria, priority and sprint mapping).
 
@@ -178,6 +213,13 @@ sites.
 - Conversation memory for "refine this plan" lives in the app process's
   memory only (not on disk); restarting the server starts every session's
   conversation fresh, though past trips themselves stay in `travel_memory.json`.
+- `travel_memory.json` stores each traveler's email in plain text as the
+  record's `user_id` — acceptable for this project's scope, but it is real
+  personal data, not encrypted at rest.
+- `.streamlit/secrets.toml` holds the Google OAuth client secret and must
+  never be committed; it is git-ignored. On Streamlit Community Cloud, set
+  the same `[auth]` keys under the app's own Secrets settings instead (with
+  `redirect_uri` pointing at the deployed URL, not localhost).
 - `get_exchange_rate` calls [frankfurter.dev](https://frankfurter.dev), a
   free, keyless, real exchange-rate API (European Central Bank reference
   rates) — the conversion it returns is live, not an estimate.

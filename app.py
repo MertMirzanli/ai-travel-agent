@@ -7,7 +7,7 @@ import streamlit as st
 from agent import generate_travel_plan, refine_travel_plan
 from destination_tips import add_tip, get_tips
 from links import booking_hotels_link, google_flights_link
-from memory_store import recall_all_trips
+from memory_store import has_planned_trip, recall_all_trips
 
 st.set_page_config(page_title="AI Travel Planning Agent", page_icon="✈️", layout="wide")
 
@@ -86,7 +86,7 @@ if "show_my_trips" not in st.session_state:
 if "thread_id" not in st.session_state:
     st.session_state.thread_id = str(uuid.uuid4())
 
-nav_left, nav_plan, nav_trips = st.columns([6, 2, 2])
+nav_left, nav_plan, nav_trips, nav_account = st.columns([4, 2, 2, 2])
 with nav_plan:
     if st.button("✈️ Plan a trip", use_container_width=True):
         st.session_state.show_my_trips = False
@@ -95,16 +95,39 @@ with nav_trips:
     if st.button("📖 My trips", use_container_width=True):
         st.session_state.show_my_trips = True
         st.rerun()
+with nav_account:
+    if st.user.is_logged_in:
+        if st.button(f"👤 {st.user.name or 'Account'}", use_container_width=True):
+            st.logout()
+    else:
+        if st.button("Sign in", use_container_width=True):
+            st.login()
+
+needs_account = st.session_state.show_my_trips or st.session_state.started
+if needs_account and not st.user.is_logged_in:
+    st.markdown(
+        '<p class="eyebrow">Sign in</p>'
+        '<div class="page-head"><h1>Sign in to continue</h1>'
+        '<p class="lede">An account means your trips are really saved to you — '
+        "not to whoever opens this browser next — and that destination tips "
+        "only come from travelers who actually planned that trip.</p></div>",
+        unsafe_allow_html=True,
+    )
+    if st.button("Sign in with Google", type="primary"):
+        st.login()
+    st.stop()
+
+user_id = st.user.email if st.user.is_logged_in else ""
 
 if st.session_state.show_my_trips:
     st.markdown(
         '<p class="eyebrow">Your trips</p>'
         '<div class="page-head"><h1>Every trip you\'ve planned here</h1>'
-        '<p class="lede">Nothing is lost when you close the tab — revisit any '
-        "past itinerary any time.</p></div>",
+        '<p class="lede">Saved to your account — sign in on any device to see '
+        "them, not just this browser.</p></div>",
         unsafe_allow_html=True,
     )
-    trips = recall_all_trips()
+    trips = recall_all_trips(user_id)
     if not trips:
         st.info("You haven't planned a trip yet. Click \"Plan a trip\" above to create your first one.")
     for trip in trips:
@@ -261,10 +284,11 @@ else:
         else:
             with st.spinner("Your AI agent is creating a travel plan..."):
                 try:
+                    st.session_state.thread_id = str(uuid.uuid4())
                     result = generate_travel_plan(
                         destination.strip(), int(days), float(budget), interests,
                         travel_style, currency, origin.strip(), start_date,
-                        thread_id=st.session_state.thread_id,
+                        thread_id=st.session_state.thread_id, user_id=user_id,
                     )
                     st.session_state.plan = result.plan
                     st.session_state.agent_steps = result.steps
@@ -376,29 +400,38 @@ else:
 
         st.divider()
         st.markdown(f"### 🗣️ Community tips for {st.session_state.destination}")
-        st.caption("Short tips other travelers left for this destination — no account needed to read or post.")
+        st.caption(
+            "Tips are only ever posted by travelers whose own account actually "
+            "planned a trip here — not opinions from people who've never been."
+        )
         tips = get_tips(st.session_state.destination)
         if not tips:
             st.caption("No tips yet for this destination — be the first to leave one.")
         for tip in tips:
             with st.container(border=True):
+                badge = " · ✓ Planned this trip" if tip.get("verified") else ""
                 st.markdown(
                     '<div class="tip-card">'
-                    f'<span class="author">{html.escape(tip["author"])}</span>'
+                    f'<span class="author">{html.escape(tip["author"])}{badge}</span>'
                     f'<span class="date">{html.escape(tip["created_at"])}</span>'
                     "</div>",
                     unsafe_allow_html=True,
                 )
                 st.write(tip["text"])
 
-        with st.form("tip_form", clear_on_submit=True):
-            tip_author = st.text_input("Your name (optional)", placeholder="Anonymous traveler")
-            tip_text = st.text_area("Share a tip for other travelers heading here")
-            tip_submitted = st.form_submit_button("Post tip")
-        if tip_submitted:
-            if not tip_text.strip():
-                st.warning("Write something before posting.")
-            else:
-                add_tip(st.session_state.destination, tip_author, tip_text)
-                st.success("Thanks — your tip is now visible to others planning this destination.")
-                st.rerun()
+        if has_planned_trip(user_id, st.session_state.destination):
+            with st.form("tip_form", clear_on_submit=True):
+                tip_text = st.text_area("Share a tip for other travelers heading here")
+                tip_submitted = st.form_submit_button("Post tip")
+            if tip_submitted:
+                if not tip_text.strip():
+                    st.warning("Write something before posting.")
+                else:
+                    add_tip(st.session_state.destination, st.user.name or "A traveler", tip_text, verified=True)
+                    st.success("Thanks — your tip is now visible to others planning this destination.")
+                    st.rerun()
+        else:
+            st.caption(
+                f"Plan a trip to {st.session_state.destination} with this agent to unlock "
+                "leaving a tip here."
+            )
