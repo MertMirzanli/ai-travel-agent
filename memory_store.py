@@ -44,15 +44,25 @@ def recall_all_trips(user_id: str) -> list[dict]:
 
 def all_known_destinations() -> list[dict]:
     """Every destination anyone has actually planned here (across all
-    accounts), most-planned first — the index for the Destinations page."""
+    accounts), most-planned first — the index for the Destinations page.
+
+    Grouped case/whitespace-insensitively so "Spain", "spain" and " Spain "
+    count as the same destination instead of splintering into separate
+    cards; the most common original spelling is used as the display label.
+    """
     res = _get_client().table("trips").select("destination").execute()
-    counts: dict[str, int] = {}
+    variants_by_key: dict[str, dict[str, int]] = {}
     for row in res.data:
-        counts[row["destination"]] = counts.get(row["destination"], 0) + 1
-    return sorted(
-        ({"destination": d, "trip_count": c} for d, c in counts.items()),
-        key=lambda row: (-row["trip_count"], row["destination"]),
-    )
+        raw = row["destination"].strip()
+        key = raw.lower()
+        variants = variants_by_key.setdefault(key, {})
+        variants[raw] = variants.get(raw, 0) + 1
+
+    results = []
+    for variants in variants_by_key.values():
+        label = max(variants.items(), key=lambda item: (item[1], len(item[0])))[0]
+        results.append({"destination": label, "trip_count": sum(variants.values())})
+    return sorted(results, key=lambda row: (-row["trip_count"], row["destination"]))
 
 
 def has_planned_trip(user_id: str, destination: str) -> bool:
