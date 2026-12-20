@@ -32,6 +32,18 @@ def recall_all_trips(user_id: str) -> list[dict]:
     return list(reversed(_for_user(user_id)))
 
 
+def all_known_destinations() -> list[dict]:
+    """Every destination anyone has actually planned here (across all
+    accounts), most-planned first — the index for the Destinations page."""
+    counts: dict[str, int] = {}
+    for trip in _read_all():
+        counts[trip["destination"]] = counts.get(trip["destination"], 0) + 1
+    return sorted(
+        ({"destination": d, "trip_count": c} for d, c in counts.items()),
+        key=lambda row: (-row["trip_count"], row["destination"]),
+    )
+
+
 def has_planned_trip(user_id: str, destination: str) -> bool:
     """Whether this account has actually planned a trip to this destination
     before — used to gate who may leave a destination tip."""

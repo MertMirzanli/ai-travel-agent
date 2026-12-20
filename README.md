@@ -31,13 +31,15 @@ product backlog behind every feature.
   the same conversation instead of starting over.
 - **My Trips page**: every trip you've planned (with its full itinerary) is
   saved and browsable later, so closing the tab doesn't lose it.
-- **Community destination tips, verified by real travel**: short, free-text
-  tips other travelers left for a destination — but only an account that has
-  actually planned a trip there through this agent can post one, so tips
-  can't come from people who've never been.
-- **Google sign-in**: trips and tips are tied to a real account (via
-  Streamlit's native `st.login()`), not a random browser session — sign in
-  on any device and your trips follow you.
+- **Destinations page**: a community photo-and-story board, one page per
+  destination — browse a gallery of every place travelers have planned here,
+  open one to see a photo wall and short stories left by people who've
+  actually been. Only an account that has planned a trip there through this
+  agent can add a photo or story, so none of it is from people who've never
+  been.
+- **Google sign-in**: trips and destination memories are tied to a real
+  account (via Streamlit's native `st.login()`), not a random browser
+  session — sign in on any device and your trips follow you.
 
 ## Architecture
 
@@ -165,14 +167,15 @@ Cloud OAuth client configuration this requires.
 
 - `app.py`: Streamlit welcome screen, trip-planning form, results, the
   refine-this-plan form, agent trace panel, download button, the "Book your
-  trip" flight/hotel links, the My Trips page, and community destination
-  tips.
+  trip" flight/hotel links, the My Trips page, and the Destinations page.
 - `agent.py`: the LangGraph agent — builds the graph, connects to the MCP
   server, binds its tools, runs the agent/tools loop with retries, and keeps
   each session's conversation checkpointed so a plan can be refined later.
 - `memory_store.py`: long-term memory — reads/writes `travel_memory.json`
   (past trips and their full plans), scoped per signed-in account.
-- `destination_tips.py`: community tips — reads/writes `destination_tips.json`.
+- `destination_tips.py`: the Destinations page's data layer — reads/writes
+  `destination_tips.json` (text stories) and saves uploaded photos under
+  `media/`.
 - `mcp_server.py`: the MCP server exposing `calculate_travel_budget` and
   `get_exchange_rate`.
 - `links.py`: builds real, pre-filled Google Flights / Booking.com search
@@ -220,6 +223,10 @@ sites.
   never be committed; it is git-ignored. On Streamlit Community Cloud, set
   the same `[auth]` keys under the app's own Secrets settings instead (with
   `redirect_uri` pointing at the deployed URL, not localhost).
+- Uploaded destination photos are saved to a local `media/` folder (also
+  git-ignored) and capped at 5 MB each. On Streamlit Community Cloud this
+  disk isn't persistent storage — it resets whenever the app restarts or
+  redeploys, same limitation `travel_memory.json` already has.
 - `get_exchange_rate` calls [frankfurter.dev](https://frankfurter.dev), a
   free, keyless, real exchange-rate API (European Central Bank reference
   rates) — the conversion it returns is live, not an estimate.
