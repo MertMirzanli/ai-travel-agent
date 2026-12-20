@@ -1,20 +1,21 @@
 import datetime
 import html
+import os
 import uuid
 
 import streamlit as st
 
 from agent import generate_travel_plan, refine_travel_plan
-from destination_tips import add_tip, get_tips
+from destination_tips import MAX_PHOTO_BYTES, add_entry, get_entries, read_photo_base64, save_photo
 from links import booking_hotels_link, google_flights_link
-from memory_store import has_planned_trip, recall_all_trips
+from memory_store import all_known_destinations, has_planned_trip, recall_all_trips
 
 st.set_page_config(page_title="AI Travel Planning Agent", page_icon="✈️", layout="wide")
 
 st.markdown(
 """
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Work+Sans:wght@400;500;600;700&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
 .block-container { padding-top: 5rem; max-width: 1040px; margin-left: auto; margin-right: auto; }
 html, body, [class*="css"] { font-family: 'Work Sans', sans-serif; }
@@ -74,6 +75,26 @@ tbody tr:nth-child(even) { background-color: #F2ECE0; }
 .trip-card-head .date { font-size:0.76rem; color:#4A5568; }
 .tip-card .author { font-weight:600; color:#14213D; font-size:0.86rem; }
 .tip-card .date { font-size:0.72rem; color:#4A5568; margin-left:0.5rem; }
+.dest-board { background-image: radial-gradient(rgba(20,33,61,.05) 1px, transparent 1px); background-size: 14px 14px; background-color: #F2ECE0; border-radius: 22px; padding: 1.8rem 1.6rem; margin-top: 0.6rem; }
+.dest-grid { display:flex; flex-wrap:wrap; gap: 1.3rem; }
+.dest-card { background:#fff; border-radius:12px; padding: 0.9rem 0.9rem 1.1rem 0.9rem; width: 206px; box-shadow: 0 16px 30px -18px rgba(20,33,61,.4); transform: rotate(-1.4deg); }
+.dest-card:nth-child(3n+2) { transform: rotate(1.3deg); }
+.dest-card:nth-child(3n) { transform: rotate(-0.6deg); }
+.dest-card .cover { width:100%; aspect-ratio: 4/3; object-fit:cover; border-radius:6px; margin-bottom:0.7rem; background:#F2ECE0; display:block; }
+.dest-card .name { font-family:'Fraunces',serif; font-weight:600; color:#14213D; font-size:1.02rem; line-height:1.2; }
+.dest-card .count { font-family:'Caveat', cursive; font-size:1.35rem; color:#C2410C; margin-top:2px; }
+.polaroid-wall { display:flex; flex-wrap:wrap; gap: 0.6rem 1.2rem; margin: 0.8rem 0 1.2rem 0; }
+.polaroid { background:#fff; padding: 9px 9px 30px 9px; border-radius:2px; box-shadow: 0 12px 24px -14px rgba(20,33,61,.45); }
+.polaroid.rot-l { transform: rotate(-3.2deg); }
+.polaroid.rot-r { transform: rotate(2.6deg); }
+.polaroid.rot-s { transform: rotate(-0.8deg); }
+.polaroid img { width: 210px; height:210px; object-fit:cover; display:block; border-radius:1px; }
+.polaroid .caption { font-family:'Caveat', cursive; font-size:1.2rem; color:#14213D; margin-top:7px; text-align:center; line-height:1.15; }
+.memory-note { background:#FFFBF0; border:1px solid rgba(194,65,12,.16); border-radius:4px; padding:0.85rem 1.05rem; margin-bottom:0.7rem; box-shadow: 0 8px 18px -14px rgba(20,33,61,.3); }
+.memory-note .meta { font-family:'Work Sans', sans-serif; font-size:0.68rem; color:#4A5568; text-transform:uppercase; letter-spacing:.06em; margin-bottom:5px; display:flex; gap:0.5rem; align-items:center; }
+.memory-note .meta .verified { color:#0E7C6B; font-weight:700; }
+.memory-note .text { font-family:'Caveat', cursive; font-size:1.3rem; line-height:1.3; color:#14213D; }
+.locked-note { background:rgba(20,33,61,.05); border:1px dashed rgba(20,33,61,.22); border-radius:10px; padding:0.9rem 1.1rem; font-size:0.86rem; color:#4A5568; }
 </style>
 """,
     unsafe_allow_html=True,
@@ -83,17 +104,29 @@ if "started" not in st.session_state:
     st.session_state.started = False
 if "show_my_trips" not in st.session_state:
     st.session_state.show_my_trips = False
+if "show_destinations" not in st.session_state:
+    st.session_state.show_destinations = False
+if "selected_destination" not in st.session_state:
+    st.session_state.selected_destination = None
 if "thread_id" not in st.session_state:
     st.session_state.thread_id = str(uuid.uuid4())
 
-nav_left, nav_plan, nav_trips, nav_account = st.columns([4, 2, 2, 2])
+nav_left, nav_plan, nav_trips, nav_dest, nav_account = st.columns([2, 2, 2, 2, 2])
 with nav_plan:
     if st.button("✈️ Plan a trip", use_container_width=True):
         st.session_state.show_my_trips = False
+        st.session_state.show_destinations = False
         st.rerun()
 with nav_trips:
     if st.button("📖 My trips", use_container_width=True):
         st.session_state.show_my_trips = True
+        st.session_state.show_destinations = False
+        st.rerun()
+with nav_dest:
+    if st.button("🌍 Destinations", use_container_width=True):
+        st.session_state.show_my_trips = False
+        st.session_state.show_destinations = True
+        st.session_state.selected_destination = None
         st.rerun()
 with nav_account:
     if st.user.is_logged_in:
@@ -103,13 +136,13 @@ with nav_account:
         if st.button("Sign in", use_container_width=True):
             st.login()
 
-needs_account = st.session_state.show_my_trips or st.session_state.started
+needs_account = st.session_state.show_my_trips or st.session_state.started or st.session_state.show_destinations
 if needs_account and not st.user.is_logged_in:
     st.markdown(
         '<p class="eyebrow">Sign in</p>'
         '<div class="page-head"><h1>Sign in to continue</h1>'
         '<p class="lede">An account means your trips are really saved to you — '
-        "not to whoever opens this browser next — and that destination tips "
+        "not to whoever opens this browser next — and that destination memories "
         "only come from travelers who actually planned that trip.</p></div>",
         unsafe_allow_html=True,
     )
@@ -119,7 +152,135 @@ if needs_account and not st.user.is_logged_in:
 
 user_id = st.user.email if st.user.is_logged_in else ""
 
-if st.session_state.show_my_trips:
+if st.session_state.show_destinations:
+    if st.session_state.selected_destination:
+        destination = st.session_state.selected_destination
+        back_col, _ = st.columns([2, 6])
+        with back_col:
+            if st.button("← All destinations", use_container_width=True):
+                st.session_state.selected_destination = None
+                st.rerun()
+        st.markdown(
+            f'<p class="eyebrow">Destination journal</p>'
+            f'<div class="page-head"><h1>{html.escape(destination)}</h1>'
+            '<p class="lede">Photos and stories from travelers who\'ve actually '
+            "been here with this agent.</p></div>",
+            unsafe_allow_html=True,
+        )
+
+        entries = get_entries(destination)
+        photo_entries = [e for e in entries if e.get("photo")]
+        text_entries = [e for e in entries if e.get("text")]
+
+        st.markdown('<div class="dest-board">', unsafe_allow_html=True)
+        if photo_entries:
+            st.markdown('<p class="section-label">📸 Photo wall</p>', unsafe_allow_html=True)
+            rotations = ["rot-l", "rot-r", "rot-s"]
+            tiles = []
+            for i, entry in enumerate(photo_entries):
+                try:
+                    b64 = read_photo_base64(entry["photo"])
+                except OSError:
+                    continue
+                caption = html.escape(entry["author"])
+                tiles.append(
+                    f'<div class="polaroid {rotations[i % 3]}">'
+                    f'<img src="data:image/jpeg;base64,{b64}" />'
+                    f'<div class="caption">{caption}</div>'
+                    "</div>"
+                )
+            st.markdown(f'<div class="polaroid-wall">{"".join(tiles)}</div>', unsafe_allow_html=True)
+
+        st.markdown('<p class="section-label">💬 Stories</p>', unsafe_allow_html=True)
+        if not text_entries:
+            st.caption("No stories yet for this destination — be the first to share one.")
+        for entry in text_entries:
+            badge = ' <span class="verified">· ✓ Planned this trip</span>' if entry.get("verified") else ""
+            st.markdown(
+                '<div class="memory-note">'
+                f'<div class="meta">{html.escape(entry["author"])}{badge}'
+                f'<span>· {html.escape(entry["created_at"])}</span></div>'
+                f'<div class="text">{html.escape(entry["text"])}</div>'
+                "</div>",
+                unsafe_allow_html=True,
+            )
+        st.markdown("</div>", unsafe_allow_html=True)
+
+        st.write("")
+        if has_planned_trip(user_id, destination):
+            st.markdown("#### Share a memory from your trip")
+            with st.form("memory_form", clear_on_submit=True):
+                memory_text = st.text_area("A story, a tip, whatever's worth passing on")
+                memory_photo = st.file_uploader("A photo (optional)", type=["png", "jpg", "jpeg", "webp"])
+                memory_submitted = st.form_submit_button("Share")
+            if memory_submitted:
+                if not memory_text.strip() and memory_photo is None:
+                    st.warning("Add a photo, some text, or both before sharing.")
+                elif memory_photo is not None and memory_photo.size > MAX_PHOTO_BYTES:
+                    st.warning("That photo is too large — please keep it under 5 MB.")
+                else:
+                    photo_path = ""
+                    if memory_photo is not None:
+                        suffix = os.path.splitext(memory_photo.name)[1] or ".jpg"
+                        photo_path = save_photo(destination, memory_photo.getvalue(), suffix)
+                    add_entry(destination, st.user.name or "A traveler", memory_text, verified=True, photo_path=photo_path)
+                    st.success("Thanks — shared with everyone planning this destination.")
+                    st.rerun()
+        else:
+            st.markdown(
+                '<div class="locked-note">Plan a trip to '
+                f"{html.escape(destination)} with this agent to unlock sharing a "
+                "photo or story here.</div>",
+                unsafe_allow_html=True,
+            )
+    else:
+        st.markdown(
+            '<p class="eyebrow">Community</p>'
+            '<div class="page-head"><h1>Destinations</h1>'
+            '<p class="lede">Every place travelers have actually planned here — '
+            "pick one to see their photos and stories, or add your own.</p></div>",
+            unsafe_allow_html=True,
+        )
+        destinations = all_known_destinations()
+        if not destinations:
+            st.info("No destinations yet — plan a trip to add the first one.")
+        else:
+            st.markdown('<div class="dest-board"><div class="dest-grid">', unsafe_allow_html=True)
+            cards_html = []
+            cover_by_dest = {}
+            for row in destinations:
+                entries = get_entries(row["destination"])
+                photo_entry = next((e for e in entries if e.get("photo")), None)
+                cover_by_dest[row["destination"]] = photo_entry
+            for row in destinations:
+                dest = row["destination"]
+                photo_entry = cover_by_dest.get(dest)
+                if photo_entry:
+                    try:
+                        cover_img = f'<img class="cover" src="data:image/jpeg;base64,{read_photo_base64(photo_entry["photo"])}" />'
+                    except OSError:
+                        cover_img = '<div class="cover"></div>'
+                else:
+                    cover_img = '<div class="cover"></div>'
+                plural = "trip" if row["trip_count"] == 1 else "trips"
+                cards_html.append(
+                    '<div class="dest-card">'
+                    f"{cover_img}"
+                    f'<div class="name">{html.escape(dest)}</div>'
+                    f'<div class="count">{row["trip_count"]} {plural}</div>'
+                    "</div>"
+                )
+            st.markdown("".join(cards_html), unsafe_allow_html=True)
+            st.markdown("</div></div>", unsafe_allow_html=True)
+
+            st.write("")
+            pick_cols = st.columns(3)
+            for i, row in enumerate(destinations):
+                with pick_cols[i % 3]:
+                    if st.button(f"Open {row['destination']}", key=f"open_{row['destination']}", use_container_width=True):
+                        st.session_state.selected_destination = row["destination"]
+                        st.rerun()
+elif st.session_state.show_my_trips:
     st.markdown(
         '<p class="eyebrow">Your trips</p>'
         '<div class="page-head"><h1>Every trip you\'ve planned here</h1>'
@@ -399,39 +560,12 @@ else:
                 st.link_button("🏨 Search hotels on Booking.com", hotels_url, use_container_width=True)
 
         st.divider()
-        st.markdown(f"### 🗣️ Community tips for {st.session_state.destination}")
+        st.markdown(f"### 🗺️ {st.session_state.destination} memories")
         st.caption(
-            "Tips are only ever posted by travelers whose own account actually "
-            "planned a trip here — not opinions from people who've never been."
+            "Photos and stories from travelers who've actually been here — "
+            "including, now, you."
         )
-        tips = get_tips(st.session_state.destination)
-        if not tips:
-            st.caption("No tips yet for this destination — be the first to leave one.")
-        for tip in tips:
-            with st.container(border=True):
-                badge = " · ✓ Planned this trip" if tip.get("verified") else ""
-                st.markdown(
-                    '<div class="tip-card">'
-                    f'<span class="author">{html.escape(tip["author"])}{badge}</span>'
-                    f'<span class="date">{html.escape(tip["created_at"])}</span>'
-                    "</div>",
-                    unsafe_allow_html=True,
-                )
-                st.write(tip["text"])
-
-        if has_planned_trip(user_id, st.session_state.destination):
-            with st.form("tip_form", clear_on_submit=True):
-                tip_text = st.text_area("Share a tip for other travelers heading here")
-                tip_submitted = st.form_submit_button("Post tip")
-            if tip_submitted:
-                if not tip_text.strip():
-                    st.warning("Write something before posting.")
-                else:
-                    add_tip(st.session_state.destination, st.user.name or "A traveler", tip_text, verified=True)
-                    st.success("Thanks — your tip is now visible to others planning this destination.")
-                    st.rerun()
-        else:
-            st.caption(
-                f"Plan a trip to {st.session_state.destination} with this agent to unlock "
-                "leaving a tip here."
-            )
+        if st.button(f"See memories for {st.session_state.destination} →", type="secondary"):
+            st.session_state.show_destinations = True
+            st.session_state.selected_destination = st.session_state.destination
+            st.rerun()
