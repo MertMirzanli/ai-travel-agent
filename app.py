@@ -6,7 +6,7 @@ import uuid
 import streamlit as st
 
 from agent import generate_travel_plan, refine_travel_plan
-from destination_tips import MAX_PHOTO_BYTES, add_entry, get_entries, read_photo_base64, save_photo
+from destination_tips import MAX_PHOTO_BYTES, add_entry, get_entries, save_photo
 from links import booking_hotels_link, google_flights_link
 from memory_store import all_known_destinations, has_planned_trip, recall_all_trips
 
@@ -168,8 +168,12 @@ if st.session_state.show_destinations:
             unsafe_allow_html=True,
         )
 
-        entries = get_entries(destination)
-        photo_entries = [e for e in entries if e.get("photo")]
+        try:
+            entries = get_entries(destination)
+        except RuntimeError as exc:
+            st.error(f"Could not load destination memories: {exc}")
+            entries = []
+        photo_entries = [e for e in entries if e.get("photo_url")]
         text_entries = [e for e in entries if e.get("text")]
 
         st.markdown('<div class="dest-board">', unsafe_allow_html=True)
@@ -178,14 +182,11 @@ if st.session_state.show_destinations:
             rotations = ["rot-l", "rot-r", "rot-s"]
             tiles = []
             for i, entry in enumerate(photo_entries):
-                try:
-                    b64 = read_photo_base64(entry["photo"])
-                except OSError:
-                    continue
                 caption = html.escape(entry["author"])
+                photo_url = html.escape(entry["photo_url"])
                 tiles.append(
                     f'<div class="polaroid {rotations[i % 3]}">'
-                    f'<img src="data:image/jpeg;base64,{b64}" />'
+                    f'<img src="{photo_url}" />'
                     f'<div class="caption">{caption}</div>'
                     "</div>"
                 )
@@ -219,13 +220,16 @@ if st.session_state.show_destinations:
                 elif memory_photo is not None and memory_photo.size > MAX_PHOTO_BYTES:
                     st.warning("That photo is too large — please keep it under 5 MB.")
                 else:
-                    photo_path = ""
-                    if memory_photo is not None:
-                        suffix = os.path.splitext(memory_photo.name)[1] or ".jpg"
-                        photo_path = save_photo(destination, memory_photo.getvalue(), suffix)
-                    add_entry(destination, st.user.name or "A traveler", memory_text, verified=True, photo_path=photo_path)
-                    st.success("Thanks — shared with everyone planning this destination.")
-                    st.rerun()
+                    try:
+                        photo_url = ""
+                        if memory_photo is not None:
+                            suffix = os.path.splitext(memory_photo.name)[1] or ".jpg"
+                            photo_url = save_photo(destination, memory_photo.getvalue(), suffix)
+                        add_entry(destination, st.user.name or "A traveler", memory_text, verified=True, photo_url=photo_url)
+                        st.success("Thanks — shared with everyone planning this destination.")
+                        st.rerun()
+                    except RuntimeError as exc:
+                        st.error(f"Could not share this memory: {exc}")
         else:
             st.markdown(
                 '<div class="locked-note">Plan a trip to '
@@ -241,7 +245,11 @@ if st.session_state.show_destinations:
             "pick one to see their photos and stories, or add your own.</p></div>",
             unsafe_allow_html=True,
         )
-        destinations = all_known_destinations()
+        try:
+            destinations = all_known_destinations()
+        except RuntimeError as exc:
+            st.error(f"Could not load destinations: {exc}")
+            destinations = []
         if not destinations:
             st.info("No destinations yet — plan a trip to add the first one.")
         else:
@@ -250,16 +258,13 @@ if st.session_state.show_destinations:
             cover_by_dest = {}
             for row in destinations:
                 entries = get_entries(row["destination"])
-                photo_entry = next((e for e in entries if e.get("photo")), None)
+                photo_entry = next((e for e in entries if e.get("photo_url")), None)
                 cover_by_dest[row["destination"]] = photo_entry
             for row in destinations:
                 dest = row["destination"]
                 photo_entry = cover_by_dest.get(dest)
                 if photo_entry:
-                    try:
-                        cover_img = f'<img class="cover" src="data:image/jpeg;base64,{read_photo_base64(photo_entry["photo"])}" />'
-                    except OSError:
-                        cover_img = '<div class="cover"></div>'
+                    cover_img = f'<img class="cover" src="{html.escape(photo_entry["photo_url"])}" />'
                 else:
                     cover_img = '<div class="cover"></div>'
                 plural = "trip" if row["trip_count"] == 1 else "trips"
@@ -288,7 +293,11 @@ elif st.session_state.show_my_trips:
         "them, not just this browser.</p></div>",
         unsafe_allow_html=True,
     )
-    trips = recall_all_trips(user_id)
+    try:
+        trips = recall_all_trips(user_id)
+    except RuntimeError as exc:
+        st.error(f"Could not load your trips: {exc}")
+        trips = []
     if not trips:
         st.info("You haven't planned a trip yet. Click \"Plan a trip\" above to create your first one.")
     for trip in trips:

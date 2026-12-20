@@ -1,25 +1,35 @@
-import datetime
-import json
 import os
-import uuid
-from pathlib import Path
 
-MEMORY_FILE = Path(os.path.dirname(os.path.abspath(__file__))) / "travel_memory.json"
-MAX_ENTRIES = 500
+from supabase import Client, create_client
+
 DEFAULT_RECALL = 3
 
+_client: Client | None = None
 
-def _read_all() -> list[dict]:
-    if not MEMORY_FILE.exists():
-        return []
-    try:
-        return json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return []
+
+def _get_client() -> Client:
+    global _client
+    if _client is None:
+        url = os.getenv("SUPABASE_URL")
+        key = os.getenv("SUPABASE_SERVICE_KEY")
+        if not url or not key:
+            raise RuntimeError(
+                "SUPABASE_URL / SUPABASE_SERVICE_KEY are not set. See .env.example."
+            )
+        _client = create_client(url, key)
+    return _client
 
 
 def _for_user(user_id: str) -> list[dict]:
-    return [trip for trip in _read_all() if trip.get("user_id") == user_id]
+    res = (
+        _get_client()
+        .table("trips")
+        .select("*")
+        .eq("user_id", user_id)
+        .order("created_at")
+        .execute()
+    )
+    return res.data
 
 
 def recall_recent_trips(user_id: str, limit: int = DEFAULT_RECALL) -> list[dict]:
@@ -35,9 +45,10 @@ def recall_all_trips(user_id: str) -> list[dict]:
 def all_known_destinations() -> list[dict]:
     """Every destination anyone has actually planned here (across all
     accounts), most-planned first — the index for the Destinations page."""
+    res = _get_client().table("trips").select("destination").execute()
     counts: dict[str, int] = {}
-    for trip in _read_all():
-        counts[trip["destination"]] = counts.get(trip["destination"], 0) + 1
+    for row in res.data:
+        counts[row["destination"]] = counts.get(row["destination"], 0) + 1
     return sorted(
         ({"destination": d, "trip_count": c} for d, c in counts.items()),
         key=lambda row: (-row["trip_count"], row["destination"]),
@@ -57,11 +68,8 @@ def remember_trip(user_id: str, destination: str, origin: str, days: int, budget
     """Long-term memory write: persists this trip (plan included), scoped to
     the signed-in account, so a future session — this traveler's, on any
     device — can recall it and revisit the full itinerary."""
-    entries = _read_all()
-    entries.append({
-        "id": str(uuid.uuid4()),
+    _get_client().table("trips").insert({
         "user_id": user_id,
-        "created_at": datetime.date.today().isoformat(),
         "destination": destination,
         "origin": origin,
         "days": days,
@@ -70,6 +78,4 @@ def remember_trip(user_id: str, destination: str, origin: str, days: int, budget
         "interests": interests,
         "travel_style": travel_style,
         "plan": plan,
-    })
-    entries = entries[-MAX_ENTRIES:]
-    MEMORY_FILE.write_text(json.dumps(entries, ensure_ascii=False, indent=2), encoding="utf-8")
+    }).execute()
