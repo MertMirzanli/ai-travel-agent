@@ -5,7 +5,9 @@
 }
 /* Streamlit's page: full width, with our own side padding */
 .stMainBlockContainer { max-width: none; padding: 1.2rem var(--pad) 0; }
-[data-testid="stHeader"] { background: transparent; }
+/* Streamlit's empty bar lies over our navigation; let clicks through to it. */
+[data-testid="stHeader"] { background: transparent; pointer-events: none; }
+[data-testid="stHeader"] :is(button, a) { pointer-events: auto; }
 [data-testid="stHeaderActionElements"], [data-testid="InputInstructions"] { display: none; }
 .stApp .stMarkdown :is(h1, h2, h3) { letter-spacing: 0; padding: 0; }
 .stApp .stMarkdown h2 { font-size: 2rem; line-height: 1.15; }
@@ -18,7 +20,7 @@
 
 /* Streamlit's own "Fork" and GitHub buttons, which cover our sign-in button on the live site. */
 [data-testid="stToolbarActions"] { display: none; }
-[data-testid="stLayoutWrapper"]:has(> .st-key-effects), .st-key-effects { position: absolute; height: 0; overflow: hidden; }
+[data-testid="stLayoutWrapper"]:has(> :is(.st-key-effects, .st-key-picker)), .st-key-effects, .st-key-picker { position: absolute; height: 0; overflow: hidden; }
 
 /* Full-width bands */
 .st-key-hero, .st-key-plan_hero, .steps, .foot { width: calc(100% + 2 * var(--pad)) !important; max-width: none !important; margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad); box-sizing: border-box; }
@@ -72,6 +74,19 @@
 .st-key-bar [data-testid="stNumberInputStepUp"], .st-key-bar [data-testid="stNumberInputStepDown"] { display: none; }
 .st-key-hero [data-testid="stExpander"] [data-testid="stVerticalBlock"], .st-key-plan_hero [data-testid="stExpander"] [data-testid="stVerticalBlock"] { gap: .4rem; }
 .st-key-hero [data-testid="stExpander"] details, .st-key-hero [data-testid="stStatusWidget"], .st-key-plan_hero [data-testid="stExpander"] details { background: #fff; border-radius: 12px; border: 0; }
+
+/* City suggestions under From and To */
+.city-panel { position: fixed; z-index: 1000000; overflow-y: auto; box-sizing: border-box; padding: .5rem; background: #fff; color: var(--ink); border-radius: 12px; box-shadow: 0 12px 40px rgba(12,32,26,.28); font-family: Figtree, sans-serif; font-size: 1rem; }
+.city-panel[hidden] { display: none; }
+.city-panel [role="option"] { cursor: pointer; border-radius: 8px; }
+.city-panel [role="option"]:is(:hover, [aria-selected="true"]) { background: var(--tint); }
+.city-group { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.city-group p { grid-column: 1 / -1; margin: 0; padding: .6rem .7rem .2rem; color: var(--soft); font-size: .875rem; }
+.city-cell { padding: .5rem .7rem; font-weight: 500; }
+.city-row { display: flex; align-items: center; gap: .7rem; padding: .65rem .7rem; }
+.city-row svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--green); stroke-width: 1.6; }
+.city-row b { font-weight: 700; }
+.city-country { margin-left: auto; color: var(--soft); font-size: .9rem; text-align: right; }
 
 /* Home */
 .st-key-sample { padding-block: 4rem; }

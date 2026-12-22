@@ -41,6 +41,7 @@ product backlog behind every feature.
   credited at the bottom of the page.
 - A real example plan (5 days in Tokyo) that visitors can open without
   creating one.
+- City suggestions while typing in the From and To fields.
 - Interface and plans in English or Turkish.
 - Live progress: each model and tool call is listed on screen as it starts.
 - Planning without an account: visitors can create a few plans before
@@ -236,6 +237,8 @@ Cloud OAuth client configuration this requires.
 - `pdf_export.py`: turns a plan into a PDF, using the fonts in `fonts/`.
 - `i18n.py`: every interface text in English and Turkish.
 - `migrations/`: SQL to run in Supabase when the schema changes.
+- `cities.py`: the cities suggested in the From and To fields, in both
+  languages. `city_picker.js` draws the list; other places can still be typed.
 - `links.py`: builds real, pre-filled Google Flights / Booking.com search
   URLs from the trip's cities and dates, and Google Maps links for each day.
 - `requirements.txt`: Python dependencies.

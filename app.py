@@ -14,6 +14,7 @@ import streamlit as st
 
 from agent import UnknownDestination, generate_travel_plan, refine_travel_plan
 from calendar_export import plan_to_ics
+from cities import city_suggestions
 from destination_tips import MAX_PHOTO_BYTES, add_entry, get_entries, save_photo
 from i18n import format_date, format_day, format_range, in_month, option_label, translate
 from links import booking_hotels_link, google_flights_link, map_link
@@ -63,6 +64,8 @@ export default function ({ data, setStateValue, parentElement }) {
 """)
 DRAFT_SECONDS = 24 * 3600
 MAX_DRAFTS = 300
+
+city_picker = st.components.v2.component("city_picker", js=(HERE / "city_picker.js").read_text(encoding="utf-8"))
 
 state = st.session_state
 state.setdefault("page", "home")  # home (the planning form) | plan (the open plan) | trips | destinations
@@ -203,6 +206,7 @@ def page_effects() -> None:
         if not state.get("draft"):
             restore_draft(remembered)
             if state.get("draft"):
+                state.scroll_top = True
                 st.rerun()
 
 
@@ -582,13 +586,20 @@ def destinations_page() -> None:
     footer(list(photos.values()))
 
 
+@st.cache_data(show_spinner=False)
+def suggestions(language: str) -> dict:
+    return city_suggestions(language)
+
+
 def trip_form() -> None:
     """The planning form. Runs the agent on submit and opens the new plan."""
     with st.form("travel_form"):
         with st.container(key="bar"):
             columns = st.columns(8, gap=None)
-        origin = columns[0].text_input(t("origin"), placeholder=t("origin_hint"), key="form_origin")
-        destination = columns[1].text_input(t("destination"), placeholder=t("destination_hint"), key="form_destination")
+        origin = columns[0].text_input(t("origin"), placeholder=t("origin_hint"), key="form_origin", autocomplete="off")
+        destination = columns[1].text_input(
+            t("destination"), placeholder=t("destination_hint"), key="form_destination", autocomplete="off"
+        )
         start_date = columns[2].date_input(
             t("departure"), value=datetime.date.today() + datetime.timedelta(days=30),
             min_value=datetime.date.today(), format="DD.MM.YYYY", key="form_start",
@@ -607,6 +618,8 @@ def trip_form() -> None:
                 t("interests_label"), INTERESTS, default=["Food", "Culture", "Shopping"],
                 format_func=lambda option: option_label(state.lang, option), key="form_interests",
             )
+    with st.container(key="picker"):
+        city_picker(key="city_picker", data=suggestions(state.lang))
     if not user_id:
         markup(f'<p class="note">{t("guest_note")}</p>')
 
