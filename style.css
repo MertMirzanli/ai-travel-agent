@@ -6,7 +6,8 @@
 /* Streamlit's page: full width, with our own side padding */
 .stMainBlockContainer { max-width: none; padding: 1.2rem var(--pad) 0; }
 /* Streamlit's empty bar lies over our navigation; let clicks through to it. */
-[data-testid="stHeader"] { background: transparent; pointer-events: none; }
+[data-testid="stHeader"] { background: transparent; }
+[data-testid="stHeader"], [data-testid="stToolbar"] { pointer-events: none; }
 [data-testid="stHeader"] :is(button, a) { pointer-events: auto; }
 [data-testid="stHeaderActionElements"], [data-testid="InputInstructions"] { display: none; }
 .stApp .stMarkdown :is(h1, h2, h3) { letter-spacing: 0; padding: 0; }
