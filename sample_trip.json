@@ -1,0 +1,108 @@
+{
+ "en": {
+  "plan": "# Tokyo Cultural & Culinary Journey\n\nExperience the vibrant blend of ancient tradition and futuristic innovation in Tokyo over 5 unforgettable days. This balanced itinerary combines historical shrines, world-class museums, iconic cityscapes, and incredible culinary adventures on a 1500 EUR budget (approximately 259,260 JPY at today's rate). Please note that all flight and travel prices are estimates and subject to change based on real-time availability.\n\n## Day 1: Asakusa & Modern Panoramas\n- **Morning:** Arrive in Tokyo and head straight to Asakusa to explore Senso-ji, Tokyo's oldest and most revered Buddhist temple. Walk down the historic Nakamise-dori shopping street to sample traditional local snacks like Ningyo-yaki.\n- **Afternoon:** Enjoy a delicious bowl of traditional tempura or soba noodles at a local restaurant near the temple grounds. Take a pleasant stroll along the Sumida River toward the towering Tokyo Skytree.\n- **Evening:** Ascend the Tokyo Skytree observation decks for breathtaking panoramic views of the sprawling Tokyo skyline at dusk. Finish your first night with a casual dinner at an izakaya in the vibrant Solamachi complex.\n\n## Day 2: Shrines & Youth Culture\n- **Morning:** Start your day with a peaceful walk through the forested approach to Meiji Shrine, dedicated to the deified spirits of Emperor Meiji and his wife. Participate in traditional Shinto rituals like writing a wooden ema wish plaque.\n- **Afternoon:** Head into the bustling fashion hubs of Harajuku and Omotesando for trendy street food, pop culture, and modern Japanese design. Grab a delicious matcha latte and a sweet pastry at a local café.\n- **Evening:** Cross the world-famous Shibuya Crossing and witness the controlled chaos from a café view or right in the pedestrian rush. Dine on fresh conveyor-belt sushi in Shibuya before exploring the neon-lit alleys.\n\n## Day 3: History & Electric Town\n- **Morning:** Immerse yourself in Japanese history at the Tokyo National Museum in Ueno Park, home to the world's largest collection of Japanese art and antiquities. Stroll through Ueno Park to admire the seasonal greenery and serene ponds.\n- **Afternoon:** Indulge in an affordable and hearty tonkatsu (breaded pork cutlet) set meal for lunch near Ueno. Afterward, dive into Akihabara, the epicenter of electronics, anime culture, and retro gaming arcades.\n- **Evening:** Experience the buzzing energy of Akihabara's multi-story arcades and themed stores. Have a casual ramen dinner at a local counter-service shop, choosing your favorite broth style via a vending ticket machine.\n\n## Day 4: Market Flavors & Imperial Roots\n- **Morning:** Visit the lively Tsukiji Outer Market to wander through narrow lanes packed with stalls selling fresh seafood, tamagoyaki (sweet rolled omelets), and Wagyu beef skewers. Sample various street food delicacies for a fantastic morning feast.\n- **Afternoon:** Walk over to the Imperial Palace East Gardens to explore the remnants of Edo Castle's innermost circles and manicured lawns. Enjoy the quiet historic ambiance right in the financial heart of the metropolis.\n- **Evening:** Journey to the glitzy district of Ginza for upscale window shopping and modern architecture. Treat yourself to a refined dinner featuring local modern Japanese cuisine or savory monjayaki.\n\n## Day 5: Garden Serenity & Tower Views\n- **Morning:** Discover the peaceful landscape gardens of Shinjuku Gyoen, featuring traditional Japanese, English landscape, and French formal gardens. Relax on the lush lawns and take in the tranquil nature before your departure.\n- **Afternoon:** Savor a final memorable lunch of savory takoyaki or a rice bowl in the energetic Shinjuku district. Spend your final hours picking up unique Japanese souvenirs or Japanese tea.\n- **Evening:** Conclude your Tokyo adventure by visiting the iconic orange-and-white Tokyo Tower lit up against the night sky. Reflect on your cultural journey over a cozy final dinner near the tower before heading to the airport.\n\n## Budget\n\n| Category | Amount |\n| :--- | :--- |\n| Accommodation | 450.0 EUR |\n| Transport | 500.0 EUR |\n| Food | 250.0 EUR |\n| Attractions | 100.0 EUR |\n| Other | 100.0 EUR |\n| **Estimated Total** | **1400.0 EUR** |\n| **Remaining Budget** | **100.0 EUR** |\n\n## Practical Travel Tips\n- **Weather Expectations:** April in Tokyo is typically mild, with historical average high temperatures around 20°C and lows of 11°C, accompanied by light average daily rainfall of about 4 mm.\n- **What to Pack:** Pack comfortable walking shoes for extensive daily exploration, layerable clothing like light jackets or sweaters for shifting temperatures, and a compact travel umbrella.\n- **Connectivity:** Rent a pocket Wi-Fi device or purchase an e-SIM at the airport upon arrival to ensure seamless navigation around the city.\n- **Cash and Payments:** While IC cards (Suica or Pasmo) and credit cards are widely accepted, always keep some Japanese Yen cash handy for small shrines, street food stalls, and older ticket machines.",
+  "places": [
+   {
+    "day": 1,
+    "name": "Senso-ji",
+    "lat": 35.71472,
+    "lon": 139.79675
+   },
+   {
+    "day": 1,
+    "name": "Tokyo Skytree",
+    "lat": 35.7101,
+    "lon": 139.8107
+   },
+   {
+    "day": 2,
+    "name": "Meiji Shrine",
+    "lat": 35.67611,
+    "lon": 139.69917
+   },
+   {
+    "day": 2,
+    "name": "Shibuya Crossing",
+    "lat": 35.6595,
+    "lon": 139.70056
+   },
+   {
+    "day": 3,
+    "name": "Tokyo National Museum",
+    "lat": 35.7189,
+    "lon": 139.7764
+   },
+   {
+    "day": 3,
+    "name": "Akihabara",
+    "lat": 35.69833,
+    "lon": 139.77306
+   },
+   {
+    "day": 5,
+    "name": "Shinjuku Gyoen",
+    "lat": 35.685,
+    "lon": 139.71
+   },
+   {
+    "day": 5,
+    "name": "Tokyo Tower",
+    "lat": 35.65861,
+    "lon": 139.74556
+   }
+  ]
+ },
+ "tr": {
+  "plan": "# Tokyo, Japonya Seyahat Planı\n\nİstanbul'dan hareketle 5 günlük dengeli bir Tokyo seyahati; tarih, kültür ve gastronomi odaklı unutulmaz bir deneyim sunuyor. 1500 EUR toplam bütçe (güncel kurla yaklaşık 259,260 JPY) ile planlanan bu seyahat, şehrin hem geleneksel hem de modern yüzünü keşfetmenizi sağlayacak. (Not: Uçak bileti ve konaklama fiyatları tahminidir, canlı verilerle değişiklik gösterebilir.)\n\n## Day 1: Asakusa ve Geleneksel Tokyo\n- **Sabah:** Tarihi Asakusa bölgesine giderek Tokyo'nun en eski ve en önemli Budist tapınağı olan Senso-ji'yi ziyaret edin. Tapınağa giden yoldaki Nakamise sokağında geleneksel atıştırmalıkların tadına bakın.\n- **Öğle:** Asakusa'da geleneksel bir restoranda tempura veya tazesoba noodle yiyerek yerel mutfağı deneyimleyin.\n- **Akşam:** Yürüme mesafesindeki devasa Tokyo Skytree kulesine çıkarak şehrin ışıltılı gece manzarasını izleyin ve çevredeki alışveriş merkezini gezin.\n\n## Day 2: Meiji Tapınağı ve Modern Shibuya\n- **Sabah:** Yoyogi Parkı'nın huzurlu yeşillikleri içinde yer alan ve Japon tarihinin önemli figürlerinden birine adanmış Meiji Shrine'ı ziyaret edin.\n- **Öğle:** Harajuku'nun hareketli Takeshita Caddesi'nde sokak lezzetlerini keşfedin ve popüler bir kafede öğle yemeği molası verin.\n- **Akşam:** Dünyanın en yoğun yaya geçidi olan ünlü Shibuya Crossing'i deneyimleyin ve çevredeki restoranlarda lezzetli bir suşi akşam yemeği yiyin.\n\n## Day 3: Ueno Parkı ve Akihabara\n- **Sabah:** Ueno Parkı içinde yer alan ve Japon sanatının en zengin koleksiyonuna ev sahipliği yapan Tokyo National Museum'u gezin.\n- **Öğle:** Park çevresindeki yerel lokantalarda tonkatsu (ekmek kırıntısına bulanmış domuz veya tavuk pane) yiyerek enerji toplayın.\n- **Akşam:** Elektronik, anime ve manga kültürünün kalbi olan Akihabara'nın neon ışıklı sokaklarında alışveriş yaparak ve tematik kafeleri ziyaret ederek vakit geçirin.\n\n## Day 4: Tsukiji Pazarı ve İmparatorluk Sarayı\n- **Sabah:** Tsukiji Outer Market'e erken saatlerde giderek taze deniz ürünleri ve Japon kahvaltısı alternatiflerini tadın.\n- **Öğle:** Tarihi ve mimarisiyle büyüleyici Imperial Palace bahçelerinde yürüyüş yapın ve çevredeki kafelerde dinlenin.\n- **Akşam:** Ginza'nın lüks caddelerinde akşam yürüyüşü yapıp üst düzey bir izakaya veya ramen restoranında akşam yemeği yiyin.\n\n## Day 5: Shinjuku ve Tokyo Kulesi\n- **Sabah:** Geniş bahçeleriyle bilinen Shinjuku Gyoen'de huzurlu bir sabah yürüyüşü yaparak doğanın tadını çıkarın.\n- **Öğle:** Shinjuku'nun kalabalık ve hareketli sokaklarında geleneksel bir katsudon veya wagyu eti deneyin.\n- **Akşam:** Şehrin simgelerinden biri olan Tokyo Tower çevresini ziyaret edip seyahatinizi unutulmaz bir akşam yemeğiyle sonlandırın.\n\n## Bütçe\n\n| Kategori | Tutar (EUR) |\n| :--- | :--- |\n| Konaklama | 450 EUR |\n| Ulaşım | 500 EUR |\n| Yeme-İçme | 300 EUR |\n| Aktiviteler | 100 EUR |\n| Diğer | 150 EUR |\n| **Toplam** | **1500 EUR** |\n| **Kalan Bütçe** | **0 EUR** |\n\n## Pratik Seyahat İpuçları\n- **Hava Durumu:** Nisan ayında Tokyo'da hava genellikle ılımandır; ortalama yüksek sıcaklık 20°C, düşük sıcaklık ise 11°C civarındadır ve günlük ortalama 4 mm yağış görülür.\n- **Paketleme:** Nisan ortası için yanınıza kat kat giyebileceğiniz hafif ceketler, kazaklar ve rahat yürüyüş ayakkabıları almayı unutmayın.\n- **Ulaşım:** Şehir içi ulaşımda toplu taşımayı kolaylaştırmak için Suica veya Pasmo gibi temassız akıllı kartlar edinin.\n- **Bağlantı:** İnternet erişimi için havalimanından bir eSIM satın almak veya cep Wi-Fi kiralamak hayatınızı kolaylaştıracaktır.",
+  "places": [
+   {
+    "day": 1,
+    "name": "Senso-ji",
+    "lat": 35.71472,
+    "lon": 139.79675
+   },
+   {
+    "day": 1,
+    "name": "Tokyo Skytree",
+    "lat": 35.7101,
+    "lon": 139.8107
+   },
+   {
+    "day": 2,
+    "name": "Meiji Shrine",
+    "lat": 35.67611,
+    "lon": 139.69917
+   },
+   {
+    "day": 2,
+    "name": "Shibuya Crossing",
+    "lat": 35.6595,
+    "lon": 139.70056
+   },
+   {
+    "day": 3,
+    "name": "Tokyo National Museum",
+    "lat": 35.7189,
+    "lon": 139.7764
+   },
+   {
+    "day": 3,
+    "name": "Akihabara",
+    "lat": 35.69833,
+    "lon": 139.77306
+   },
+   {
+    "day": 5,
+    "name": "Shinjuku Gyoen",
+    "lat": 35.685,
+    "lon": 139.71
+   },
+   {
+    "day": 5,
+    "name": "Tokyo Tower",
+    "lat": 35.65861,
+    "lon": 139.74556
+   }
+  ]
+ }
+}

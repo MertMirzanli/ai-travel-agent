@@ -8,6 +8,8 @@ DAY_HEADING = re.compile(
     re.IGNORECASE,
 )
 SECTION_HEADING = re.compile(r"^#{1,2}\s+\S")
+SLOT = re.compile(r"^\s*[-*+]\s+\*\*(.+?)\*\*\s*:?\s*(.*)$")
+TOTAL_ROW = re.compile(r"\b(?:total|remaining|toplam|kalan)\b", re.IGNORECASE)
 RULE = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
 
 
@@ -47,6 +49,78 @@ def split_plan(markdown: str) -> PlanParts:
                                  or re.match(r"^#{2,6}\s", overview[-1])):
         overview.pop()
     return PlanParts(_clean(overview), [(n, title, _clean(body)) for n, title, body in days], _clean(extras))
+
+
+def split_title(overview: str) -> tuple[str, str]:
+    """The plan's "# " title and the text below it."""
+    first, _, rest = overview.partition("\n")
+    return (first[2:].strip(" *"), rest.strip()) if first.startswith("# ") else ("", overview)
+
+
+def day_slots(body: str) -> list[tuple[str, str]]:
+    """The (part of the day, text) pairs of a day, or [] when the day is written
+    some other way, as in trips planned before this format existed."""
+    slots: list[tuple[str, str]] = []
+    for line in body.splitlines():
+        match = SLOT.match(line)
+        if match:
+            slots.append((match[1].strip(" :"), match[2].strip()))
+        elif line.strip():
+            if not slots or re.match(r"^\s*(?:[-*+#|>]|\d+\.)", line):
+                return []
+            slots[-1] = (slots[-1][0], f"{slots[-1][1]} {line.strip()}")
+    return slots if len(slots) > 1 and all(text and len(label) <= 24 for label, text in slots) else []
+
+
+def split_sections(extras: str) -> list[tuple[str, str]]:
+    """The "## " sections after the last day, as (heading, text)."""
+    sections: list[tuple[str, list[str]]] = []
+    for line in extras.splitlines():
+        if SECTION_HEADING.match(line):
+            sections.append((line.lstrip("# ").strip(" *"), []))
+        elif sections:
+            sections[-1][1].append(line)
+    return [(title, "\n".join(lines).strip()) for title, lines in sections]
+
+
+@dataclass
+class Budget:
+    items: list[tuple[str, str, float]]  # category, amount as written, amount
+    totals: list[tuple[str, str]]
+    note: str  # whatever the section says outside its table
+
+
+def _amount(text: str) -> float | None:
+    match = re.search(r"\d[\d.,]*", text.replace("\u00a0", "").replace(" ", ""))
+    if not match:
+        return None
+    number = match[0].rstrip(".,")
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", number):  # 1.500 or 1,500
+        return float(re.sub(r"[.,]", "", number))
+    whole, separator, cents = re.match(r"^(.*?)(?:([.,])(\d{1,2}))?$", number).groups()
+    return float(re.sub(r"[.,]", "", whole) + (f".{cents}" if separator else ""))
+
+
+def read_budget(section: str) -> Budget | None:
+    """Reads the budget table so it can be drawn as bars. None if there is no
+    table in the expected shape, in which case the text is shown as it is."""
+    rows, note = [], []
+    for line in section.splitlines():
+        if line.lstrip().startswith("|"):
+            rows.append([cell.strip().replace("**", "") for cell in line.strip().strip("|").split("|")])
+        else:
+            note.append(line)
+    items, totals = [], []
+    for row in rows[2:]:  # after the header and the rule below it
+        amount = _amount(row[1]) if len(row) == 2 else None
+        if amount is None:
+            return None
+        written = re.sub(r"(?<=\d)[.,]00?(?!\d)", "", row[1])  # 200.0 EUR -> 200 EUR
+        if TOTAL_ROW.search(row[0]):
+            totals.append((row[0], written))
+        else:
+            items.append((row[0], written, amount))
+    return Budget(items, totals, _clean(note)) if items else None
 
 
 def day_label(number: int, language: str) -> str:

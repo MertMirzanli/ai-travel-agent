@@ -1,6 +1,19 @@
+[server]
+enableStaticServing = true
+maxUploadSize = 5
+
+[client]
+toolbarMode = "minimal"
+
 [theme]
-primaryColor = "#C2410C"
-backgroundColor = "#FBF5E9"
-secondaryBackgroundColor = "#F1E3C8"
-textColor = "#3A2E25"
-font = "sans serif"
+base = "light"
+primaryColor = "#B93C14"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F1F5F2"
+textColor = "#15211D"
+linkColor = "#17392F"
+borderColor = "#DBE2DE"
+baseRadius = "8px"
+font = "Figtree:https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap, sans-serif"
+headingFont = "'Young Serif':https://fonts.googleapis.com/css2?family=Young+Serif&display=swap, Georgia, serif"
+headingFontWeights = 400

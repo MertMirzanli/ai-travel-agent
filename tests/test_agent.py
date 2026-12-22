@@ -7,6 +7,7 @@ machine without Gemini access).
 Run with:
     pytest
 """
+import json
 import os
 import sys
 from datetime import date, timedelta
@@ -22,7 +23,8 @@ import destination_tips
 import agent
 from links import booking_hotels_link, google_flights_link
 from pdf_export import plan_to_pdf
-from plan_view import localize_plan, return_date, split_plan
+import photos
+from plan_view import day_slots, localize_plan, read_budget, return_date, split_plan, split_sections, split_title
 
 
 class _FakeResult:
@@ -157,12 +159,21 @@ class _FakeHttpResponse:
         return self._payload
 
 
-def _fake_weather_get(url, params=None, timeout=None):
+def _fake_weather_get(url, params=None, timeout=None, headers=None):
+    if url == mcp_server.WIKIPEDIA_API:
+        pages = [{"title": "Cappadocia", "coordinates": [{"lat": 38.6, "lon": 34.9}]}]
+        return _FakeHttpResponse({"query": {"pages": [p for p in pages if p["title"] == params["titles"]]}})
     if url == mcp_server.GEOCODING_API:
         if params["name"] == "Nowhereistan":
             return _FakeHttpResponse({"results": []})
+        if params["name"] == "Cappadocia":
+            return _FakeHttpResponse({"results": [
+                {"name": "Cappadocia", "country": "Italy", "latitude": 42.0, "longitude": 13.3, "population": 500},
+            ]})
         return _FakeHttpResponse({"results": [
-            {"name": "Testville", "country": "Testland", "latitude": 10.0, "longitude": 20.0},
+            {"name": "Téstville", "country": "Elsewhere", "population": 90000, "latitude": 1.0, "longitude": 2.0},
+            {"name": "Testville", "country": "Testland", "population": 90000, "latitude": 10.0, "longitude": 20.0},
+            {"name": "Testville", "country": "Farland", "population": 90000, "latitude": 30.0, "longitude": 40.0},
         ]})
     if url == mcp_server.ARCHIVE_WEATHER_API:
         start = date.fromisoformat(params["start_date"])
@@ -189,6 +200,15 @@ def test_get_climate_normals_averages_historical_data(monkeypatch):
     assert result["avg_low_c"] == 15.0
     assert result["avg_daily_precip_mm"] == 2.0
     assert result["sample_days"] > 0
+
+
+def test_geocode_prefers_exact_spelling_then_the_named_country(monkeypatch):
+    monkeypatch.setattr(mcp_server.requests, "get", _fake_weather_get)
+    assert mcp_server._geocode("Testville")["country"] == "Testland"
+    assert mcp_server._geocode("Testville, Farland")["country"] == "Farland"
+    assert mcp_server._geocode("Testville, Somewhere")["country"] == "Testland"
+    assert mcp_server._geocode("Cappadocia")["latitude"] == 38.6  # the region, not the Italian village
+    assert mcp_server._geocode("Cappadocia, Italy")["latitude"] == 42.0
 
 
 def test_get_climate_normals_handles_unknown_destination(monkeypatch):
@@ -351,6 +371,68 @@ def test_localize_plan_translates_day_headings_only():
     localized = localize_plan(PLAN, "tr")
     assert "## 1. Gün: Old Town" in localized
     assert "Day 1 may be rainy." in localized
+
+
+def test_day_slots_join_wrapped_lines_and_reject_other_formats():
+    body = "- **Morning:** Senso-ji\ntemple.\n- **Afternoon:** Ueno.\n- **Evening:** Akihabara."
+    assert day_slots(body) == [("Morning", "Senso-ji temple."), ("Afternoon", "Ueno."), ("Evening", "Akihabara.")]
+    assert day_slots("- St. Stephen's Cathedral\n- Lunch nearby") == []
+    assert day_slots("") == []
+
+
+def test_split_title():
+    assert split_title("# Tokyo\n\nFive days.") == ("Tokyo", "Five days.")
+    assert split_title("Five days.") == ("", "Five days.")
+
+
+def test_read_budget_reads_amounts_as_people_write_them():
+    budget = read_budget(
+        "| Kategori | Tutar |\n|---|---|\n| Konaklama | 1.500 EUR |\n| Yeme-İçme | 200.0 EUR |\n"
+        "| Ulaşım | 1,250.50 EUR |\n| **Toplam** | **2.950 EUR** |\n| Kalan Bütçe | 0 EUR |\n\nTahmindir."
+    )
+    assert [amount for _, _, amount in budget.items] == [1500, 200, 1250.5]
+    assert budget.items[1][1] == "200 EUR"
+    assert budget.totals == [("Toplam", "2.950 EUR"), ("Kalan Bütçe", "0 EUR")]
+    assert budget.note == "Tahmindir."
+
+
+def test_read_budget_gives_up_on_unexpected_tables():
+    assert read_budget("About 500 EUR in total.") is None
+    assert read_budget("| A | B | C |\n|---|---|---|\n| Food | 100 | EUR |") is None
+    assert read_budget("| A | B |\n|---|---|\n| Food | varies |") is None
+
+
+def test_sample_trip_fills_every_part_of_the_plan_page():
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sample_trip.json")
+    with open(path, encoding="utf-8") as file:
+        samples = json.load(file)
+    for language in ("en", "tr"):
+        parts = split_plan(samples[language]["plan"])
+        assert len(parts.days) == 5
+        assert all(len(day_slots(body)) == 3 for _, _, body in parts.days)
+        assert any(read_budget(text) for _, text in split_sections(parts.extras))
+
+
+def test_city_photos_resolve_turkish_names_and_skip_non_places(monkeypatch):
+    def page(title, file, at):
+        return {"title": title, "pageimage": file, "thumbnail": {"source": f"https://img/{file}?x=1"},
+                **({"coordinates": [{"lat": at[0], "lon": at[1]}]} if at else {})}
+
+    def fake_query(api, titles, **params):
+        if api == photos.TURKISH_WIKIPEDIA_API:
+            return {"pages": [{"title": "Atina", "langlinks": [{"title": "Athens"}], "coordinates": [{}]}]}
+        if api == photos.COMMONS_API:
+            raise photos.requests.RequestException("429")
+        known = [page("Athens", "Athens.jpg", (38, 24)), page("Mercury", "Mercury.jpg", None),
+                 page("Oslo", "Oslo_montage.jpg", (60, 11))]
+        return {"pages": [p for p in known if p["title"] in titles]}
+
+    monkeypatch.setattr(photos, "_query", fake_query)
+    found = photos.city_photos(["Atina, Yunanistan", "Mercury", "Oslo", " "])
+    assert list(found) == ["Atina, Yunanistan"]
+    assert found["Atina, Yunanistan"]["url"] == "https://img/Athens.jpg"
+    # The credit lookup failed, so the source page has to carry the attribution.
+    assert found["Atina, Yunanistan"]["source"].endswith("File:Athens.jpg")
 
 
 def test_plan_to_pdf_handles_turkish_tables_and_emoji():

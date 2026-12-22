@@ -5,10 +5,10 @@ LANGUAGES = ("en", "tr")
 
 STRINGS: dict[str, tuple[str, str]] = {
     # Navigation and account
-    "nav_plan": ("✈️ Plan a trip", "✈️ Gezi planla"),
-    "nav_trips": ("📖 My trips", "📖 Gezilerim"),
-    "nav_destinations": ("🌍 Destinations", "🌍 Yerler"),
-    "switch_language": ("🌐 Türkçe", "🌐 English"),
+    "nav_plan": ("Plan a trip", "Gezi planla"),
+    "nav_trips": ("My trips", "Gezilerim"),
+    "nav_destinations": ("Destinations", "Yerler"),
+    "switch_language": ("Türkçe", "English"),
     "sign_in": ("Sign in", "Giriş yap"),
     "sign_in_google": ("Sign in with Google", "Google ile giriş yap"),
     "sign_out": ("Sign out", "Çıkış yap"),
@@ -19,74 +19,61 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Gezilerin hesabına kaydedilir. Bir yer hakkında sadece oraya gezi planlamış kişiler paylaşım yapabilir.",
     ),
     # Home
-    "home_eyebrow": ("✈️ AI Travel Planning Agent", "✈️ Yapay zekâ seyahat planlayıcı"),
-    "home_title": ("A full trip, planned <em>while the kettle boils.</em>", "Çay demlenene kadar <em>gezi planın hazır.</em>"),
+    "home_title": ("Your trip, planned while the kettle boils.", "Çay demlenene kadar gezi planın hazır."),
     "home_text": (
-        "Tell it where you're flying from, where you're headed, and what you care about. It writes the "
-        "itinerary, estimates the budget, and opens flight and hotel searches for you to book yourself.",
-        "Nereden nereye gideceğini ve nelerden hoşlandığını yaz. Gün gün planı ve tahmini bütçeyi çıkarır, "
-        "uçuş ve otel aramalarını açar. Rezervasyonu sen yaparsın.",
+        "Say where you want to go and what you can spend. You get a day-by-day plan, a map and an estimated budget.",
+        "Nereye gideceğini ve bütçeni yaz. Gün gün planı, haritayı ve tahmini bütçeyi çıkarır.",
     ),
-    "home_meta_budget": ("budget categories costed", "bütçe kalemi"),
-    "home_meta_sources": ("booking searches", "rezervasyon araması"),
-    "home_meta_time_value": ("&lt;1 min", "&lt;1 dk"),
-    "home_meta_time": ("to a full itinerary", "planın hazırlanma süresi"),
-    "sample_place": ("Lisbon, Portugal", "Lizbon, Portekiz"),
-    "sample_route": ("Example · Istanbul → Lisbon · 5 nights", "Örnek · İstanbul → Lizbon · 5 gece"),
-    "sample_pill": ("Within budget", "Bütçeye uygun"),
-    "transport": ("Transport", "Ulaşım"),
-    "accommodation": ("Accommodation", "Konaklama"),
-    "food": ("Food", "Yemek"),
-    "attractions_other": ("Attractions and other", "Gezilecek yerler ve diğer"),
-    "sample_remaining": ("Remaining of €600", "600 €'dan kalan"),
-    "flights": ("✈️ Flights", "✈️ Uçuşlar"),
-    "hotels": ("🏨 Hotels", "🏨 Oteller"),
-    "start": ("Start planning →", "Planlamaya başla →"),
-    "how_eyebrow": ("How it works", "Nasıl çalışıyor"),
-    "how_title": ("Three steps, one agent", "Üç adım"),
-    "how_1_title": ("Tell it the trip", "Geziyi anlat"),
+    "open_plan": ("Back to your {place} plan", "{place} planına dön"),
+    "sample_title": ("Five days in Tokyo for 1,500 euros", "1.500 euro ile beş gün Tokyo"),
+    "sample_text": (
+        "From a plan this app made for one person leaving from Istanbul. The AI estimated the amounts.",
+        "Uygulamanın İstanbul çıkışlı, bir kişilik gezi için hazırladığı plandan. Tutarlar yapay zekânın tahminidir.",
+    ),
+    "sample_open": ("See the whole plan", "Planın tamamına bak"),
+    "sample_note": ("This is an example plan.", "Bu örnek bir plan."),
+    "sample_own": ("Plan your own trip", "Kendi gezini planla"),
+    "how_1_title": ("Describe the trip", "Geziyi anlat"),
     "how_1_text": (
         "Route, dates, number of travelers, budget and what you want to do.",
         "Rota, tarih, kişi sayısı, bütçe ve ne yapmak istediğin.",
     ),
-    "how_2_title": ("It plans and estimates", "Planı ve tahmini bütçeyi çıkarır"),
+    "how_2_title": ("Get the plan", "Planı çıkarsın"),
     "how_2_text": (
-        "A day-by-day itinerary, a map, and an estimated budget in five categories.",
-        "Gün gün plan, harita ve beş kalemde tahmini bütçe.",
+        "A day-by-day itinerary, a map and an estimated budget by category.",
+        "Gün gün plan, harita ve kalem kalem tahmini bütçe.",
     ),
-    "how_3_title": ("You book it yourself", "Rezervasyonu sen yaparsın"),
+    "how_3_title": ("Book it yourself", "Rezervasyonu sen yap"),
     "how_3_text": (
-        "It opens flight and hotel searches with your dates filled in. You pay on their site.",
+        "Flight and hotel searches open with your dates filled in. You pay on their site.",
         "Uçuş ve otel aramaları tarihlerin girilmiş halde açılır. Ödemeyi o sitelerde yaparsın.",
     ),
+    "ideas_title": ("Where to next?", "Nereye gitsem?"),
+    "idea_pick": ("Choose {place}", "{place} seç"),
+    "idea_picked": ("{place} is in the form at the top.", "{place} yukarıdaki forma yazıldı."),
+    "photo_credits": ("Photos (Wikimedia Commons)", "Fotoğraflar (Wikimedia Commons)"),
     # Planner form
-    "plan_eyebrow": ("Plan your trip", "Gezini planla"),
-    "plan_title": ("Where to, and with what budget?", "Nereye, ne kadar bütçeyle?"),
-    "back": ("← Back", "← Geri"),
-    "new_trip": ("Plan a new trip", "Yeni gezi planla"),
-    "route_dates": ("Route and dates", "Rota ve tarih"),
-    "origin": ("✈️ Flying from", "✈️ Nereden"),
-    "origin_hint": ("Istanbul, Turkey", "İstanbul, Türkiye"),
-    "destination": ("📍 Destination", "📍 Nereye"),
-    "destination_hint": ("Tokyo, Japan", "Tokyo, Japonya"),
-    "departure": ("📅 Departure date", "📅 Gidiş tarihi"),
-    "days": ("🗓️ Duration (days)", "🗓️ Süre (gün)"),
-    "travelers": ("👥 Travelers", "👥 Kişi sayısı"),
-    "budget_style": ("Budget and style", "Bütçe ve tarz"),
-    "budget": ("💰 Total budget for everyone", "💰 Herkes için toplam bütçe"),
-    "currency": ("💱 Currency", "💱 Para birimi"),
-    "style": ("🎒 Travel style", "🎒 Seyahat tarzı"),
-    "interests": ("Interests", "İlgi alanları"),
-    "interests_label": ("❤️ What are you into?", "❤️ Nelerden hoşlanırsın?"),
-    "generate": ("Generate travel plan →", "Planı oluştur →"),
+    "origin": ("From", "Nereden"),
+    "origin_hint": ("City", "Şehir yaz"),
+    "destination": ("To", "Nereye"),
+    "destination_hint": ("City", "Şehir yaz"),
+    "departure": ("Departure", "Gidiş"),
+    "days": ("Days", "Gün"),
+    "travelers": ("Travelers", "Kişi"),
+    "budget": ("Total budget", "Toplam bütçe"),
+    "currency": ("Currency", "Para birimi"),
+    "more_options": ("Travel style and interests", "Tarz ve ilgi alanları"),
+    "style": ("Travel style", "Seyahat tarzı"),
+    "interests_label": ("What are you into?", "Nelerden hoşlanırsın?"),
+    "generate": ("Create plan", "Planı oluştur"),
     "need_destination": ("Please enter a destination.", "Nereye gideceğini yaz."),
     "need_origin": (
         "Please enter your departure city. The flight estimate depends on it.",
         "Nereden gideceğini yaz. Uçuş tahmini buna göre yapılıyor.",
     ),
     "guest_note": (
-        "You can plan without signing in, but the plan won't be saved. Sign in first to keep it in My trips.",
-        "Giriş yapmadan plan oluşturabilirsin ama kaydedilmez. Gezilerim'de kalsın istersen önce giriş yap.",
+        "You can plan without signing in, but the plan won't be saved.",
+        "Giriş yapmadan da plan oluşturabilirsin ama kaydedilmez.",
     ),
     "guest_limit": (
         "The limit for planning without an account is reached. Sign in to continue.",
@@ -119,48 +106,51 @@ STRINGS: dict[str, tuple[str, str]] = {
         "This plan is not saved, and signing in now will clear it. Download the PDF to keep it.",
         "Bu plan kaydedilmedi, şimdi giriş yaparsan silinir. Kaybetmemek için PDF'i indir.",
     ),
-    "route": ("Route", "Rota"),
-    "dates": ("Dates", "Tarih"),
-    "duration": ("Duration", "Süre"),
+    "trip_from": ("From {origin}", "{origin} çıkışlı"),
     "duration_value": ("{days} days, {nights} nights", "{days} gün, {nights} gece"),
-    "travelers_short": ("Travelers", "Kişi"),
-    "budget_short": ("Budget", "Bütçe"),
-    "memory_note": ("🧠 Took your earlier trips into account: {places}", "🧠 Önceki gezilerini de dikkate aldı: {places}"),
+    "day_trip": ("Day trip", "Günübirlik"),
+    "traveler_count": ("{count} travelers", "{count} kişi"),
+    "traveler_one": ("1 traveler", "1 kişi"),
+    "memory_note": ("Took your earlier trips into account: {places}", "Önceki gezilerini de dikkate aldı: {places}"),
     "map_title": ("Map", "Harita"),
     "map_note": (
         "Numbers are days. Only sights with a location on Wikipedia are shown.",
         "Numaralar günleri gösterir. Sadece Wikipedia'da konumu olan yerler var.",
     ),
     "days_title": ("Day by day", "Gün gün"),
+    "budget_title": ("Estimated budget", "Tahmini bütçe"),
     "estimate_note": (
-        "**Estimated prices.** The AI guessed these costs. Check real prices before you book.",
-        "**Fiyatlar tahminidir.** Bu tutarları yapay zekâ tahmin etti. Rezervasyondan önce gerçek fiyatlara bak.",
+        "The AI guessed these costs. Check real prices before you book.",
+        "Bu tutarları yapay zekâ tahmin etti. Rezervasyondan önce gerçek fiyatlara bak.",
     ),
-    "download_pdf": ("⬇️ Download PDF", "⬇️ PDF indir"),
-    "refine_title": ("💬 Change this plan", "💬 Planı değiştir"),
-    "refine_note": ("Write what you want changed. The rest stays the same.", "Neyin değişmesini istediğini yaz. Gerisi aynı kalır."),
-    "refine_hint": ('e.g. "Make day 2 more relaxed"', 'örn. "2. günü daha sakin yap"'),
-    "refine_button": ("Update the plan", "Planı güncelle"),
+    "weather_title": ("Usually {low} to {high} °C in {month}", "{month} genelde {low} ile {high} derece arası"),
+    "weather_text": (
+        "Average of {years}, with about {rain} mm of rain a day. This is not a forecast.",
+        "{years} ortalaması, günde yaklaşık {rain} mm yağış. Hava tahmini değildir.",
+    ),
+    "download_pdf": ("Download PDF", "PDF indir"),
+    "refine_title": ("Change this plan", "Planı değiştir"),
+    "refine_hint": ('Change something, e.g. "Make day 2 more relaxed"', 'Neyi değiştireyim? Örn. "2. günü daha sakin yap"'),
+    "refine_button": ("Change plan", "Planı değiştir"),
     "refine_empty": ("Type what you'd like to change first.", "Önce neyi değiştirmek istediğini yaz."),
-    "trace_title": ("🧩 Agent trace", "🧩 Agent kaydı"),
+    "trace_title": ("Agent trace", "Agent kaydı"),
     "trace_note": ("Every model and tool call behind this plan, in order.", "Bu plan için yapılan model ve araç çağrıları, sırasıyla."),
-    "book_title": ("🧳 Book your trip", "🧳 Rezervasyon"),
+    "book_title": ("Book your trip", "Rezervasyon"),
     "book_note": (
         "These open searches on Google Flights and Booking.com. This app does not book or charge anything.",
         "Google Flights ve Booking.com aramalarını açar. Bu uygulama rezervasyon yapmaz, ödeme almaz.",
     ),
-    "book_flights": ("✈️ Search on Google Flights", "✈️ Google Flights'ta ara"),
-    "book_hotels": ("🏨 Search on Booking.com", "🏨 Booking.com'da ara"),
+    "book_flights": ("Search on Google Flights", "Google Flights'ta ara"),
+    "book_hotels": ("Search on Booking.com", "Booking.com'da ara"),
     "see_memories": ("See posts about {place} →", "{place} paylaşımlarını gör →"),
     # My trips
-    "trips_eyebrow": ("Your trips", "Gezilerin"),
     "trips_title": ("Trips you've planned", "Planladığın geziler"),
     "trips_text": ("Saved to your account, on any device.", "Hesabına kayıtlı, her cihazdan görebilirsin."),
     "trips_empty": ("You haven't planned a trip yet.", "Henüz gezi planlamadın."),
     "trips_failed": ("Could not load your trips: {error}", "Gezilerin yüklenemedi: {error}"),
     "trip_line": (
-        "From {origin} · {days} days · {travelers} travelers · {budget} · {style}",
-        "{origin} çıkışlı · {days} gün · {travelers} kişi · {budget} · {style}",
+        "From {origin} · {days} days · {travelers} · {budget} · {style}",
+        "{origin} çıkışlı · {days} gün · {travelers} · {budget} · {style}",
     ),
     "trip_open": ("Open and edit", "Aç ve düzenle"),
     "trip_delete": ("Delete", "Sil"),
@@ -169,7 +159,6 @@ STRINGS: dict[str, tuple[str, str]] = {
     "trip_deleted": ("Trip deleted", "Gezi silindi"),
     "trip_delete_failed": ("Could not delete the trip: {error}", "Gezi silinemedi: {error}"),
     # Destinations
-    "dest_eyebrow": ("Community", "Topluluk"),
     "dest_title": ("Destinations", "Yerler"),
     "dest_text": (
         "Places people have planned trips to here. Pick one to see posts or add your own.",
@@ -178,14 +167,12 @@ STRINGS: dict[str, tuple[str, str]] = {
     "dest_empty": ("No destinations yet. Plan a trip to add the first one.", "Henüz yer yok. İlkini eklemek için gezi planla."),
     "dest_failed": ("Could not load destinations: {error}", "Yerler yüklenemedi: {error}"),
     "dest_count": ("{count} planned", "{count} plan"),
-    "dest_open": ("Open {place}", "{place} sayfasını aç"),
     "dest_back": ("← All destinations", "← Tüm yerler"),
-    "journal_eyebrow": ("Destination journal", "Yer günlüğü"),
     "journal_text": (
         "Photos and notes from people who planned a trip here with this app.",
         "Bu uygulamayla buraya gezi planlamış kişilerin fotoğrafları ve notları.",
     ),
-    "journal_section": ("📖 Posts", "📖 Paylaşımlar"),
+    "journal_section": ("Posts", "Paylaşımlar"),
     "journal_empty": ("No posts yet for this destination.", "Bu yer için henüz paylaşım yok."),
     "journal_failed": ("Could not load posts: {error}", "Paylaşımlar yüklenemedi: {error}"),
     "journal_badge": ("· ✓ planned this trip", "· ✓ bu geziyi planladı"),
@@ -219,6 +206,19 @@ MONTHS = {
 }
 
 
+FULL_MONTHS = {
+    "en": "January February March April May June July August September October November December".split(),
+    "tr": "Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık".split(),
+}
+# "In April" is one word in Turkish and its ending follows the month's sound.
+IN_MONTH_TR = ("Ocakta Şubatta Martta Nisanda Mayısta Haziranda Temmuzda Ağustosta Eylülde "
+               "Ekimde Kasımda Aralıkta").split()
+WEEKDAYS = {
+    "en": "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split(),
+    "tr": "Pazartesi Salı Çarşamba Perşembe Cuma Cumartesi Pazar".split(),
+}
+
+
 def translate(language: str, key: str, **values) -> str:
     text = STRINGS[key][LANGUAGES.index(language)]
     return text.format(**values) if values else text
@@ -230,3 +230,21 @@ def option_label(language: str, option: str) -> str:
 
 def format_date(language: str, date: datetime.date) -> str:
     return f"{date.day} {MONTHS[language][date.month - 1]} {date.year}"
+
+
+def format_day(language: str, date: datetime.date) -> str:
+    weekday, month = WEEKDAYS[language][date.weekday()], FULL_MONTHS[language][date.month - 1]
+    return f"{date.day} {month} {weekday}" if language == "tr" else f"{weekday}, {date.day} {month}"
+
+
+def format_range(language: str, start: datetime.date, end: datetime.date) -> str:
+    """14–18 April 2027, or both dates in full when the month changes."""
+    months = FULL_MONTHS[language]
+    if (start.year, start.month) != (end.year, end.month):
+        return f"{format_date(language, start)} – {format_date(language, end)}"
+    days = str(start.day) if start == end else f"{start.day}–{end.day}"
+    return f"{days} {months[start.month - 1]} {start.year}"
+
+
+def in_month(language: str, month: int) -> str:
+    return IN_MONTH_TR[month - 1] if language == "tr" else FULL_MONTHS["en"][month - 1]
