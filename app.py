@@ -45,7 +45,7 @@ state.setdefault("trip", None)  # the open plan, in the same shape as a row of t
 state.setdefault("thread_id", str(uuid.uuid4()))
 state.setdefault("guest_runs", 0)
 
-user_id = st.user.email if st.user.is_logged_in else ""
+user_id = st.user.email if st.user.get("is_logged_in") else ""  # missing when sign-in is not configured
 
 
 def t(key: str, **values) -> str:
@@ -225,7 +225,7 @@ def navigation() -> None:
                 if state.trip and state.trip.get("sample"):
                     open_sample()
                 st.rerun()
-            if st.user.is_logged_in:
+            if user_id:
                 with st.popover(t("account")):
                     st.write(st.user.name or "")
                     st.caption(user_id)
