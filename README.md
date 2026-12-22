@@ -23,9 +23,15 @@ product backlog behind every feature.
   travel, from the last few complete years, so packing advice is grounded
   in real climate data instead of a guess. It's always presented as a
   historical average, never as a forecast for the traveler's exact dates.
-- Real, live flight and hotel search links (Google Flights, Booking.com),
-  pre-filled with the trip's origin, destination and dates.
-- Download the generated plan as a Markdown file.
+- A place lookup tool (`locate_places`) that gets the coordinates of the
+  main sights from Wikipedia, so the plan can be shown on a map.
+- Flight and hotel search links (Google Flights, Booking.com), pre-filled
+  with the trip's origin, destination, dates and number of travelers.
+- The itinerary is shown in one tab per day, and can be downloaded as a PDF.
+- Interface and plans in English or Turkish.
+- Live progress: each model and tool call is listed on screen as it starts.
+- Planning without an account: visitors can create a few plans before
+  signing in. Those plans are not saved.
 - A themed, modern Streamlit UI.
 - An observable agent: an in-app "what did the agent actually do" panel
   shows every reasoning/tool step with timing, instead of a black box.
@@ -33,15 +39,14 @@ product backlog behind every feature.
   you before, even after the app has restarted.
 - **Refine the plan in plain words**: after a plan is generated, ask for a
   change ("make day 2 more relaxed") and the agent updates it, continuing
-  the same conversation instead of starting over.
+  the same conversation instead of starting over. The saved trip is updated.
 - **My Trips page**: every trip you've planned (with its full itinerary) is
-  saved and browsable later, so closing the tab doesn't lose it.
+  saved. You can open one to keep editing it, or delete it.
 - **Destinations page**: a community photo-and-story board, one page per
   destination — browse a gallery of every place travelers have planned here,
-  open one to see a photo wall and short stories left by people who've
-  actually been. Only an account that has planned a trip there through this
-  agent can add a photo or story, so none of it is from people who've never
-  been.
+  open one to see a photo wall and short stories. Only an account that has
+  planned a trip there through this agent can add one. The app does not
+  check whether that person actually went.
 - **Google sign-in**: trips and destination memories are tied to a real
   account (via Streamlit's native `st.login()`), not a random browser
   session — sign in on any device and your trips follow you.
@@ -65,8 +70,8 @@ Tools are not bound directly in-process. Instead:
 
 1. `agent.py` launches `mcp_server.py` as a subprocess (stdio transport) — a
    small [FastMCP](https://pypi.org/project/mcp/) server that exposes
-   `calculate_travel_budget`, `get_exchange_rate` and `get_climate_normals`
-   as MCP tools.
+   `calculate_travel_budget`, `get_exchange_rate`, `get_climate_normals` and
+   `locate_places` as MCP tools.
 2. It opens an MCP `ClientSession` to that subprocess and lists its tools
    via `langchain-mcp-adapters`, turning them into LangChain-compatible
    tools that the LangGraph `tools` node can call.
@@ -100,7 +105,8 @@ same value as `LANGCHAIN_ENDPOINT`.
   `thread_id`) and kept for as long as the app keeps running. This is what
   makes "refine this plan" work: a follow-up request continues the same
   thread instead of starting a blank conversation, so the agent only
-  changes what was asked and keeps the rest.
+  changes what was asked and keeps the rest. If that conversation is gone
+  (an older trip, or the app restarted), it is rebuilt from the saved trip.
 - *Long-term (cross-session memory)*: `memory_store.py` persists every trip
   (destination, dates, budget, interests, style, and the full generated
   plan) to a **Supabase Postgres** database (table `trips`), not a local
@@ -115,8 +121,11 @@ backoff before failing, since transient 429/503 errors are common on the
 free tier; the UI still surfaces a clear error if every attempt fails.
 
 **Accounts**: the app uses Streamlit's built-in `st.login()` / `st.user`
-(OIDC, via Google) instead of a custom password system. Planning a trip, the
-My Trips page, and posting a destination memory all require being signed in.
+(OIDC, via Google) instead of a custom password system. My Trips and
+Destinations require being signed in. Planning does not, but plans made
+without an account are not saved, and are capped per session and per day
+(`GUEST_RUNS_PER_SESSION`, `GUEST_RUNS_PER_DAY` in `app.py`) to protect the
+Gemini quota.
 The traveler's Google email is used as the `user_id` that scopes the `trips`
 table and gates posts to `destination_entries` — so "My Trips" is genuinely
 per-account (not per-browser), and a memory can only be posted by an account
@@ -169,6 +178,8 @@ Cloud OAuth client configuration this requires.
    2. In the SQL Editor, run the two `create table` statements for `trips`
       and `destination_entries` (see their columns in `memory_store.py` and
       `destination_tips.py`), plus an index on each table's lookup column.
+      For an existing `trips` table, run `migrations/001_trip_details.sql`
+      **before** deploying this version, otherwise new trips cannot be saved.
    3. In Storage, create a **public** bucket named `destination-photos`
       (5 MB file size limit recommended, to match `MAX_PHOTO_BYTES`).
    4. In Project Settings → API Keys, copy the Project URL and the
@@ -197,7 +208,11 @@ Cloud OAuth client configuration this requires.
   the Supabase `destination_entries` table (text stories) and uploads
   photos to the `destination-photos` Supabase Storage bucket.
 - `mcp_server.py`: the MCP server exposing `calculate_travel_budget`,
-  `get_exchange_rate` and `get_climate_normals`.
+  `get_exchange_rate`, `get_climate_normals` and `locate_places`.
+- `plan_view.py`: splits the plan's Markdown into overview, days and extras.
+- `pdf_export.py`: turns a plan into a PDF, using the fonts in `fonts/`.
+- `i18n.py`: every interface text in English and Turkish.
+- `migrations/`: SQL to run in Supabase when the schema changes.
 - `links.py`: builds real, pre-filled Google Flights / Booking.com search
   URLs from the trip's cities and dates.
 - `requirements.txt`: Python dependencies.
@@ -237,6 +252,8 @@ sites.
 - Conversation memory for "refine this plan" lives in the app process's
   memory only (not in Supabase); restarting the server starts every
   session's conversation fresh, though past trips themselves are unaffected.
+- `locate_places` sends the names of the sights to Wikipedia's public API in
+  one request. Sights without a Wikipedia location are left off the map.
 - The `trips` table stores each traveler's email in plain text as the
   row's `user_id` — acceptable for this project's scope, but it is real
   personal data, not encrypted at rest.

@@ -1,4 +1,5 @@
 import datetime
+import math
 
 import requests
 from mcp.server.fastmcp import FastMCP
@@ -9,6 +10,11 @@ EXCHANGE_RATE_API = "https://api.frankfurter.dev/v1/latest"
 GEOCODING_API = "https://geocoding-api.open-meteo.com/v1/search"
 ARCHIVE_WEATHER_API = "https://archive-api.open-meteo.com/v1/archive"
 CLIMATE_YEARS_BACK = 3
+WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php"
+MAX_PLACES = 60
+WIKIPEDIA_BATCH = 50
+MAX_KM_FROM_CITY = 150
+MAX_KM_FROM_REGION = 1500
 
 
 @mcp.tool()
@@ -169,6 +175,73 @@ def get_climate_normals(destination: str, month: int) -> dict:
         "avg_daily_precip_mm": round(sum(month_precip) / len(month_precip), 1),
         "sample_days": len(month_highs),
     }
+
+
+def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    a = (math.sin((p2 - p1) / 2) ** 2
+         + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2)
+    return 6371 * 2 * math.asin(math.sqrt(a))
+
+
+def _wikipedia_coordinates(titles: list[str]) -> dict[str, tuple[float, float]]:
+    """Coordinates of all the given articles in one request, keyed by the
+    title as it was asked for (Wikipedia may normalize or redirect it)."""
+    response = requests.get(
+        WIKIPEDIA_API,
+        params={
+            "action": "query", "format": "json", "formatversion": 2, "redirects": 1,
+            "prop": "coordinates", "colimit": "max", "titles": "|".join(titles),
+        },
+        headers={"User-Agent": "travel-planner-demo/1.0"},
+        timeout=8,
+    )
+    response.raise_for_status()
+    query = response.json().get("query", {})
+    renamed = {r["from"]: r["to"] for r in query.get("normalized", []) + query.get("redirects", [])}
+    located = {
+        page["title"]: (page["coordinates"][0]["lat"], page["coordinates"][0]["lon"])
+        for page in query.get("pages", []) if page.get("coordinates")
+    }
+    result = {}
+    for asked in titles:
+        title = renamed.get(asked, asked)  # normalized first, then redirected
+        title = renamed.get(title, title)
+        if title in located:
+            result[asked] = located[title]
+    return result
+
+
+@mcp.tool()
+def locate_places(destination: str, places: list[str], days: list[int]) -> dict:
+    """Find real map coordinates for the main sights in the itinerary, so the
+    app can draw them on a map. Each entry in `places` must be the exact title
+    of the sight's English Wikipedia article (e.g. "Tokyo National Museum",
+    "Belém Tower"); skip sights that have none. `days` holds the day number of
+    each place, in the same order. Pass at most 2 places per day, 60 in total."""
+    if not places or len(places) != len(days):
+        return {"error": "places and days must be non-empty lists of the same length."}
+    wanted = [(name.replace("|", " ").strip(), day) for name, day in zip(places, days)][:MAX_PLACES]
+    try:
+        city = _geocode(destination)
+        if city is None:
+            return {"error": f"Could not find coordinates for '{destination}'."}
+        located = {}
+        for start in range(0, len(wanted), WIKIPEDIA_BATCH):
+            located |= _wikipedia_coordinates([name for name, _ in wanted[start:start + WIKIPEDIA_BATCH]])
+    except (requests.RequestException, KeyError, ValueError) as exc:
+        return {"error": f"Could not look up the places: {exc}"}
+
+    is_city = str(city.get("feature_code", "PPL")).startswith("PPL")
+    limit_km = MAX_KM_FROM_CITY if is_city else MAX_KM_FROM_REGION
+    found, not_found = [], []
+    for name, day in wanted:
+        spot = located.get(name)
+        if spot and _distance_km(city["latitude"], city["longitude"], *spot) <= limit_km:
+            found.append({"day": day, "name": name, "lat": round(spot[0], 5), "lon": round(spot[1], 5)})
+        else:
+            not_found.append(name)
+    return {"found": found, "not_found": not_found}
 
 
 if __name__ == "__main__":

@@ -74,11 +74,12 @@ def has_planned_trip(user_id: str, destination: str) -> bool:
 
 def remember_trip(user_id: str, destination: str, origin: str, days: int, budget: float,
                    currency: str, interests: list[str], travel_style: str,
-                   plan: str = "") -> None:
+                   plan: str = "", travelers: int = 1, start_date: str | None = None,
+                   language: str = "en", places: list[dict] | None = None) -> str:
     """Long-term memory write: persists this trip (plan included), scoped to
     the signed-in account, so a future session — this traveler's, on any
-    device — can recall it and revisit the full itinerary."""
-    _get_client().table("trips").insert({
+    device — can recall it and revisit the full itinerary. Returns its id."""
+    res = _get_client().table("trips").insert({
         "user_id": user_id,
         "destination": destination,
         "origin": origin,
@@ -88,4 +89,24 @@ def remember_trip(user_id: str, destination: str, origin: str, days: int, budget
         "interests": interests,
         "travel_style": travel_style,
         "plan": plan,
+        "travelers": travelers,
+        "start_date": start_date,
+        "language": language,
+        "places": places or [],
     }).execute()
+    return res.data[0]["id"]
+
+
+def update_trip_plan(user_id: str, trip_id: str, plan: str, places: list[dict] | None = None,
+                     days: int | None = None) -> None:
+    """Overwrites a saved plan after a refinement; places and days only if given."""
+    changes = {"plan": plan}
+    if places is not None:
+        changes["places"] = places
+    if days is not None:
+        changes["days"] = days
+    _get_client().table("trips").update(changes).eq("id", trip_id).eq("user_id", user_id).execute()
+
+
+def delete_trip(user_id: str, trip_id: str) -> None:
+    _get_client().table("trips").delete().eq("id", trip_id).eq("user_id", user_id).execute()

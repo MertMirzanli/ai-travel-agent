@@ -6,11 +6,12 @@ import os
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Annotated, TypedDict
 
 from dotenv import load_dotenv
-from langchain_core.messages import AnyMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_mcp_adapters.tools import load_mcp_tools
 from langgraph.checkpoint.memory import MemorySaver
@@ -19,7 +20,8 @@ from langgraph.graph.message import add_messages
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from memory_store import recall_recent_trips, remember_trip
+from memory_store import recall_recent_trips, remember_trip, update_trip_plan
+from plan_view import return_date, split_plan
 
 load_dotenv()
 
@@ -35,8 +37,9 @@ peak vs off-peak), but clearly state that all prices are estimates, not live
 or verified. You MUST call calculate_travel_budget once with a realistic cost
 breakdown, then present its actual result in a clear budget table. Respect the
 requested budget as much as possible; if it is insufficient, explain that
-honestly. Respond in English using Markdown. Currency values must use the
-user's currency.
+honestly. Currency values must use the user's currency. The budget covers the
+whole group for the whole trip, so cost it for every traveler and for exactly
+the number of nights given in the request.
 
 You also have a get_exchange_rate tool that returns a real, live conversion
 rate between two currencies. If the destination's local currency is different
@@ -57,7 +60,21 @@ dates — always phrase it as typical/average weather (e.g. "Octobers here are
 typically mild, with about X mm of rain on average"), never as a guaranteed
 prediction. If the tool returns an error, skip weather-specific packing advice
 rather than inventing numbers.
+
+You also have a locate_places tool that finds real map coordinates. Call it
+once, together with calculate_travel_budget, with up to 2 main sights per day
+from the itinerary you are about to write. Then include those same sights on
+those same days. Never write coordinates in the plan.
+
+Structure the Markdown exactly like this, because the app splits it into tabs:
+- "# " title, then a short overview
+- one "## Day N: short title" heading per day. Keep the English word "Day" in
+  this heading even when the plan is in another language.
+- "## " heading for the budget, then "## " heading for practical travel tips
+Do not add a separate heading above the days.
 """
+
+LANGUAGE_NAMES = {"en": "English", "tr": "Turkish"}
 
 MCP_SERVER_PARAMS = StdioServerParameters(
     command=sys.executable,
@@ -94,6 +111,18 @@ class AgentRunResult:
     plan: str
     steps: list[dict] = field(default_factory=list)
     remembered_trips: list[dict] = field(default_factory=list)
+    places: list[dict] | None = None
+    trip_id: str | None = None
+    saved: bool = True
+    days: int | None = None
+
+
+# Called as each step starts: ("model", ""), ("tool", tool name) or ("retry", attempt).
+EventCallback = Callable[[str, str], None]
+
+
+def _ignore_event(kind: str, detail: str) -> None:
+    pass
 
 
 def _extract_text(content) -> str:
@@ -129,7 +158,7 @@ def _summarize_result(result) -> str:
     return summary
 
 
-async def _invoke_with_retry(llm_with_tools, messages):
+async def _invoke_with_retry(llm_with_tools, messages, on_event: EventCallback = _ignore_event):
     """Gemini occasionally fails transiently (429 quota bursts, 503s). Retrying
     a couple of times with backoff turns most of those into a successful call
     instead of a hard failure the user has to retry by hand."""
@@ -146,29 +175,31 @@ async def _invoke_with_retry(llm_with_tools, messages):
                 "Gemini call failed (attempt %d/%d), retrying in %.1fs: %s",
                 attempt, MAX_LLM_ATTEMPTS, delay, exc,
             )
+            on_event("retry", str(attempt + 1))
             await asyncio.sleep(delay)
             delay *= 2
     raise RuntimeError(f"Gemini call failed after {MAX_LLM_ATTEMPTS} attempts: {last_exc}") from last_exc
 
 
-def _build_graph(llm_with_tools, tools_by_name: dict):
+def _build_graph(llm_with_tools, tools_by_name: dict, on_event: EventCallback = _ignore_event):
     async def call_model(state: AgentState):
+        on_event("model", "")
         t0 = time.monotonic()
-        response = await _invoke_with_retry(llm_with_tools, state["messages"])
+        response = await _invoke_with_retry(llm_with_tools, state["messages"], on_event)
         elapsed = round(time.monotonic() - t0, 2)
 
         if response.tool_calls:
             names = ", ".join(c["name"] for c in response.tool_calls)
             step = {
                 "node": "agent",
-                "title": "Reasoned about the next step",
-                "detail": f"Decided to call: {names}",
+                "title": "Decided to call a tool",
+                "detail": names,
                 "elapsed_s": elapsed,
             }
         else:
             step = {
                 "node": "agent",
-                "title": "Composed the final travel plan",
+                "title": "Wrote the plan",
                 "detail": f"{len(_extract_text(response.content))} characters generated",
                 "elapsed_s": elapsed,
             }
@@ -184,6 +215,7 @@ def _build_graph(llm_with_tools, tools_by_name: dict):
                 raise RuntimeError(f"Unexpected tool: {call['name']}")
             logger.info("Agent tool called (via MCP): %s", call["name"])
             logger.info("Tool args: %s", call["args"])
+            on_event("tool", call["name"])
             t0 = time.monotonic()
             result = await tool.ainvoke(call["args"])
             elapsed = round(time.monotonic() - t0, 2)
@@ -191,10 +223,11 @@ def _build_graph(llm_with_tools, tools_by_name: dict):
             tool_messages.append(ToolMessage(
                 content=result if isinstance(result, str) else json.dumps(result),
                 tool_call_id=call["id"],
+                name=call["name"],
             ))
             steps.append({
                 "node": "tool",
-                "title": f"Executed tool: {call['name']}",
+                "title": f"Ran {call['name']}",
                 "detail": f"args {json.dumps(call['args'], ensure_ascii=False)} → {_summarize_result(result)}",
                 "elapsed_s": elapsed,
             })
@@ -229,7 +262,21 @@ def _memory_prompt_block(past_trips: list[dict]) -> str:
     return "\n".join(lines)
 
 
-async def _run_agent_turn(thread_id: str, model: str, new_messages: list) -> dict:
+def _extract_places(messages: list) -> list[dict] | None:
+    """Coordinates from the most recent successful locate_places call, if any."""
+    for message in reversed(messages):
+        if isinstance(message, ToolMessage) and message.name == "locate_places":
+            try:
+                blocks = json.loads(message.content)
+                found = json.loads(_extract_text(blocks)) if isinstance(blocks, list) else blocks
+                return found["found"]
+            except (json.JSONDecodeError, KeyError, TypeError):
+                continue
+    return None
+
+
+async def _run_agent_turn(thread_id: str, model: str, new_messages: list,
+                          on_event: EventCallback = _ignore_event) -> dict:
     """Runs one turn of the agent graph for this thread. The checkpointer is
     reused across calls for the same thread_id, so new_messages are appended
     to that thread's existing conversation (if any) rather than replacing it."""
@@ -242,7 +289,7 @@ async def _run_agent_turn(thread_id: str, model: str, new_messages: list) -> dic
             tools_by_name = {tool.name: tool for tool in tools}
             llm_with_tools = llm.bind_tools(tools)
 
-            graph = _build_graph(llm_with_tools, tools_by_name)
+            graph = _build_graph(llm_with_tools, tools_by_name, on_event)
             compiled = graph.compile(checkpointer=_get_checkpointer(thread_id))
 
             config = {"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
@@ -251,52 +298,53 @@ async def _run_agent_turn(thread_id: str, model: str, new_messages: list) -> dic
                 return await compiled.ainvoke({"messages": new_messages, "steps": []}, config=config)
             except Exception as exc:
                 logger.error("Agent graph run failed: %s", exc)
+                # A half-finished turn would break the next one, so start clean.
+                _CHECKPOINTERS.pop(thread_id, None)
                 raise RuntimeError(f"The agent could not complete the plan: {exc}") from exc
 
 
-async def _generate_travel_plan_async(
-    destination: str, days: int, budget: float, interests: list[str],
-    travel_style: str, currency: str, origin: str, start_date: datetime.date,
-    model: str, thread_id: str, user_id: str,
-) -> AgentRunResult:
-    return_date = start_date + datetime.timedelta(days=days)
-    past_trips = recall_recent_trips(user_id)
+def _system_message(language: str, past_trips: list[dict]) -> SystemMessage:
+    return SystemMessage(content=(
+        SYSTEM_PROMPT
+        + f"\nWrite the whole plan in {LANGUAGE_NAMES[language]}.\n"
+        + _memory_prompt_block(past_trips)
+    ))
 
-    human_content = (
-        f"Origin city: {origin or 'Not specified, assume a major hub nearby'}\n"
-        f"Destination: {destination}\nDuration: {days} days\n"
-        f"Departure date: {start_date.isoformat()}\n"
-        f"Return date: {return_date.isoformat()}\n"
-        f"Total budget: {budget} {currency}\n"
-        f"Interests: {', '.join(interests) or 'General sightseeing'}\n"
-        f"Travel style: {travel_style}\n"
-        "Plan the trip and calculate its budget with the tool."
-    )
 
-    initial_messages = [
-        SystemMessage(content=SYSTEM_PROMPT + _memory_prompt_block(past_trips)),
-        HumanMessage(content=human_content),
+def _request_message(trip: dict) -> HumanMessage:
+    lines = [
+        f"Origin city: {trip['origin'] or 'Not specified, assume a major hub nearby'}",
+        f"Destination: {trip['destination']}",
+        f"Duration: {trip['days']} days, {trip['days'] - 1} nights",
+        f"Travelers: {trip['travelers']}",
     ]
-    final_state = await _run_agent_turn(thread_id, model, initial_messages)
+    if trip["start_date"]:
+        lines += [
+            f"Departure date: {trip['start_date'].isoformat()}",
+            f"Return date: {return_date(trip['start_date'], trip['days']).isoformat()}",
+        ]
+    else:
+        lines.append("Travel dates: unknown. Do not assume a month or season, and give no weather figures.")
+    lines += [
+        f"Total budget for all travelers: {trip['budget']} {trip['currency']}",
+        f"Interests: {', '.join(trip['interests']) or 'General sightseeing'}",
+        f"Travel style: {trip['travel_style']}",
+        "Plan the trip and calculate its budget with the tool.",
+    ]
+    return HumanMessage(content="\n".join(lines))
 
-    final_message = final_state["messages"][-1]
+
+def _final_plan(state: dict) -> str:
+    final_message = state["messages"][-1]
     if final_message.tool_calls:
         raise RuntimeError("Agent did not finish within the step limit. Try again.")
-
-    plan_text = _extract_text(final_message.content)
-    remember_trip(user_id, destination, origin, days, budget, currency, interests, travel_style, plan_text)
-
-    return AgentRunResult(plan=plan_text, steps=final_state["steps"], remembered_trips=past_trips)
+    return _extract_text(final_message.content)
 
 
-async def _refine_travel_plan_async(thread_id: str, feedback: str, model: str) -> AgentRunResult:
-    final_state = await _run_agent_turn(thread_id, model, [HumanMessage(content=feedback)])
-
-    final_message = final_state["messages"][-1]
-    if final_message.tool_calls:
-        raise RuntimeError("Agent did not finish within the step limit. Try again.")
-
-    return AgentRunResult(plan=_extract_text(final_message.content), steps=final_state["steps"])
+def _require_api_key() -> str:
+    if not os.getenv("GOOGLE_API_KEY"):
+        raise RuntimeError("GOOGLE_API_KEY is missing. Add it to a local .env file.")
+    return os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 
 def generate_travel_plan(destination: str, days: int, budget: float,
@@ -304,28 +352,67 @@ def generate_travel_plan(destination: str, days: int, budget: float,
                          currency: str = "EUR", origin: str = "",
                          start_date: datetime.date | None = None,
                          thread_id: str | None = None,
-                         user_id: str = "") -> AgentRunResult:
-    if not os.getenv("GOOGLE_API_KEY"):
-        raise RuntimeError("GOOGLE_API_KEY is missing. Add it to a local .env file.")
-
-    start_date = start_date or (datetime.date.today() + datetime.timedelta(days=30))
-    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    thread_id = thread_id or str(uuid.uuid4())
-
-    return asyncio.run(_generate_travel_plan_async(
-        destination, days, budget, interests, travel_style, currency,
-        origin, start_date, model, thread_id, user_id,
+                         user_id: str = "", travelers: int = 1, language: str = "en",
+                         on_event: EventCallback = _ignore_event) -> AgentRunResult:
+    model = _require_api_key()
+    trip = {
+        "destination": destination, "days": days, "budget": budget, "interests": interests,
+        "travel_style": travel_style, "currency": currency, "origin": origin, "travelers": travelers,
+        "start_date": start_date or (datetime.date.today() + datetime.timedelta(days=30)),
+    }
+    past_trips = recall_recent_trips(user_id) if user_id else []
+    state = asyncio.run(_run_agent_turn(
+        thread_id or str(uuid.uuid4()), model,
+        [_system_message(language, past_trips), _request_message(trip)], on_event,
     ))
+    result = AgentRunResult(
+        plan=_final_plan(state), steps=state["steps"], remembered_trips=past_trips,
+        places=_extract_places(state["messages"]),
+    )
+    if not user_id:  # planned without an account: nothing to save it to
+        result.saved = False
+        return result
+    try:
+        result.trip_id = remember_trip(
+            user_id, destination, origin, days, budget, currency, interests, travel_style, result.plan,
+            travelers, trip["start_date"].isoformat(), language, result.places,
+        )
+    except Exception as exc:  # noqa: BLE001 - a storage failure must not discard a finished plan
+        logger.error("Could not save the trip: %s", exc)
+        result.saved = False
+    return result
 
 
-def refine_travel_plan(thread_id: str, feedback: str) -> AgentRunResult:
-    """Continues an existing plan's conversation with a free-text change
-    request (e.g. "make day 2 more relaxed"), reusing the full history the
-    agent already built up for this thread_id."""
-    if not os.getenv("GOOGLE_API_KEY"):
-        raise RuntimeError("GOOGLE_API_KEY is missing. Add it to a local .env file.")
+def refine_travel_plan(thread_id: str, feedback: str, trip: dict, user_id: str = "",
+                       language: str = "en",
+                       on_event: EventCallback = _ignore_event) -> AgentRunResult:
+    """Applies a free-text change request (e.g. "make day 2 more relaxed") to
+    a plan and saves the new version. Continues the thread's conversation when
+    it is still in memory; otherwise (an old trip, or the app restarted) the
+    conversation is rebuilt from the saved trip."""
+    model = _require_api_key()
+    messages: list[AnyMessage] = []
     if thread_id not in _CHECKPOINTERS:
-        raise RuntimeError("No existing plan found for this session to refine.")
-
-    model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    return asyncio.run(_refine_travel_plan_async(thread_id, feedback, model))
+        messages = [_system_message(language, []), _request_message(trip), AIMessage(content=trip["plan"])]
+    messages.append(HumanMessage(content=(
+        f"{feedback}\n\n(Reply with the complete updated plan in the same structure, in "
+        f"{LANGUAGE_NAMES[language]}, with the same number of days unless I asked for a different "
+        "length. Change only what the request needs and copy every other day and section word for "
+        "word from the current plan. If costs or sights change, call calculate_travel_budget or "
+        "locate_places again for the whole trip, passing the sights of every day.)"
+    )))
+    state = asyncio.run(_run_agent_turn(thread_id, model, messages, on_event))
+    result = AgentRunResult(
+        plan=_final_plan(state), steps=state["steps"], places=_extract_places(state["messages"]),
+        trip_id=trip.get("id"),
+    )
+    result.days = len(split_plan(result.plan).days) or None
+    if result.trip_id:
+        try:
+            update_trip_plan(user_id, result.trip_id, result.plan, result.places, result.days)
+        except Exception as exc:  # noqa: BLE001 - a storage failure must not discard a finished plan
+            logger.error("Could not save the updated plan: %s", exc)
+            result.saved = False
+    else:
+        result.saved = False
+    return result
