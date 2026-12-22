@@ -101,11 +101,26 @@ def _amount(text: str) -> float | None:
     return float(re.sub(r"[.,]", "", whole) + (f".{cents}" if separator else ""))
 
 
+# "- **Transport:** 275 EUR"
+BUDGET_LINE = re.compile(r"^\s*(?:[-*+]\s+)?\**([^:*|]+?)\**\s*:[\s*]*([-−]?\s*\d[\d.,\s]*(?:[A-Z]{3}|[€$£₺])?)[\s*]*$")
+
+
+def _table_from_lines(section: str) -> str:
+    """The model sometimes lists the budget line by line instead of in a table.
+    Without two amounts and a total it isn't a budget, and stays as it is."""
+    lines = section.splitlines()
+    rows = [match.groups() for match in map(BUDGET_LINE.match, lines) if match]
+    if "|" in section or len(rows) < 3 or not any(TOTAL_ROW.search(name) for name, _ in rows):
+        return section
+    rest = [line for line in lines if not BUDGET_LINE.match(line)]
+    return "\n".join(["| | |", "|---|---|", *(f"| {name} | {amount.strip()} |" for name, amount in rows), "", *rest])
+
+
 def read_budget(section: str) -> Budget | None:
-    """Reads the budget table so it can be drawn as bars. None if there is no
-    table in the expected shape, in which case the text is shown as it is."""
+    """Reads the budget so it can be drawn as bars. None if it isn't in the
+    expected shape, in which case the text is shown as it is."""
     rows, note = [], []
-    for line in section.splitlines():
+    for line in _table_from_lines(section).splitlines():
         if line.lstrip().startswith("|"):
             rows.append([cell.strip().replace("**", "") for cell in line.strip().strip("|").split("|")])
         else:

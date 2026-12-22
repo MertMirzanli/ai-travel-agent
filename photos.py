@@ -8,6 +8,7 @@ from mcp_server import WIKIPEDIA_API, WIKIPEDIA_BATCH, WIKIPEDIA_HEADERS
 
 TURKISH_WIKIPEDIA_API = "https://tr.wikipedia.org/w/api.php"
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
+EXTRACT_BATCH = 20  # Wikipedia returns at most this many article openings at once
 # Logos, maps and coats of arms are SVG or PNG files; collages look broken when cropped.
 PHOTO_FILE = re.compile(r"^(?!.*(?:montage|collage)).*\.jpe?g$", re.IGNORECASE)
 
@@ -70,6 +71,49 @@ def article_photos(titles: list[str], width: int = 960) -> dict[str, dict]:
                     "url": page["thumbnail"]["source"].split("?")[0],
                     "at": (spot["lat"], spot["lon"]) if spot else None,
                     **credits[page["pageimage"]],
+                }
+    return result
+
+
+def _intro(extract: str) -> str:
+    """The article's opening without the names in other scripts that Wikipedia puts in brackets."""
+    text = extract.replace("\n", " ")
+    while (shorter := re.sub(r"\s*\([^()]*\)", "", text)) != text:
+        text = shorter
+    text = re.sub(r"\s+([,.;:])", r"\1", " ".join(text.split()))
+    # A bracket that the article never closed spoils its whole sentence.
+    whole = [sentence for sentence in re.split(r"(?<=[.!?]) ", text) if "(" not in sentence]
+    text = " ".join(whole) or text
+    return re.sub(r"^([^,.]+), (?=(?:is|are|was|were) )", r"\1 ", text)
+
+
+def article_intros(titles: list[str], language: str) -> dict[str, dict]:
+    """The first sentences of each English Wikipedia article in the plan's language, keyed
+    by the title as it was asked for: name, text and page address. Articles that do
+    not exist in that language are left out."""
+    result: dict[str, dict] = {}
+    for start in range(0, len(titles), EXTRACT_BATCH):
+        batch = titles[start:start + EXTRACT_BATCH]
+        intro = {"prop": "extracts", "exintro": 1, "explaintext": 1, "exsentences": 2, "exlimit": "max", "redirects": 1}
+        first = intro if language == "en" else {"prop": "langlinks", "lllang": language, "lllimit": "max", "redirects": 1}
+        query = _query(WIKIPEDIA_API, batch, **first)
+        renamed = {r["from"]: r["to"] for r in query.get("normalized", []) + query.get("redirects", [])}
+        pages = {page["title"]: page for page in query.get("pages", [])}
+        if language != "en":
+            local = {title: page["langlinks"][0]["title"] for title, page in pages.items() if page.get("langlinks")}
+            if not local:
+                continue
+            found = _query(f"https://{language}.wikipedia.org/w/api.php", sorted(set(local.values())), **intro)
+            by_title = {page["title"]: page for page in found.get("pages", [])}
+            pages = {title: by_title[name] for title, name in local.items() if name in by_title}
+        for asked in batch:
+            title = renamed.get(asked, asked)
+            page = pages.get(renamed.get(title, title))
+            if page and page.get("extract"):
+                result[asked] = {
+                    # "Pantheon (Roma)" and "Plaka, Atina" only tell articles apart.
+                    "name": re.sub(r"\s*\(.*\)$|,.*$", "", page["title"]), "text": _intro(page["extract"]),
+                    "url": f"https://{language}.wikipedia.org/wiki/{quote(page['title'].replace(' ', '_'))}",
                 }
     return result
 
