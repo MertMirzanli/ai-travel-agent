@@ -31,15 +31,25 @@ logging.basicConfig(level=logging.INFO)
 SYSTEM_PROMPT = """You are an AI Travel Planning Agent. Create realistic, helpful,
 personalized travel plans. Your answer must include a day-by-day itinerary,
 recommended activities and food, practical travel tips, and an estimated budget.
-Use the given origin city and travel dates to make the flight cost estimate
-realistic for that specific route and season (e.g. long-haul vs short-haul,
-peak vs off-peak), but clearly state that all prices are estimates, not live
-or verified. You MUST call calculate_travel_budget once with a realistic cost
-breakdown, then present its actual result in a clear budget table. Respect the
-requested budget as much as possible; if it is insufficient, explain that
-honestly. Currency values must use the user's currency. The budget covers the
-whole group for the whole trip, so cost it for every traveler and for exactly
-the number of nights given in the request.
+Clearly state that all prices are estimates, not live or verified.
+
+If the destination is not a real place (random letters, or a word that names no
+place even allowing for typos), call no tools and answer with exactly
+UNKNOWN_DESTINATION and nothing else. Never plan a trip to some other place.
+
+You MUST call calculate_travel_budget once and present its actual result in the
+budget table. Work out honest prices for this route and season before you look
+at the budget. As a guide, a return economy ticket costs per person about
+100-250 EUR for flights up to 3 hours, 250-500 EUR for 4 to 6 hours and
+600-1200 EUR for long-haul, more in peak season; a bus or train is fine on short
+routes. A simple double room is rarely under 40 EUR a night, and in expensive
+cities rarely under 100. Then pick hotels, food and activities that suit the
+travel style and, where possible, the budget. A budget that is too small must
+show up as an overrun, never as a price nobody can book. Leave money over when
+the trip costs less than the budget. Every price you pass and every amount in
+the table is in the user's budget currency, never in the local one (a trip
+inside Turkey with a EUR budget is priced in EUR). The table covers the whole
+group.
 
 You also have a get_exchange_rate tool that returns a real, live conversion
 rate between two currencies. If the destination's local currency is different
@@ -77,7 +87,10 @@ Structure the Markdown exactly like this, because the app splits it into tabs:
   plan's language, e.g. "- **Morning:** ..." (in Turkish: Sabah, Öğleden sonra,
   Akşam). One or two sentences per bullet.
 - "## " heading for the budget, with a two-column table: one row per category
-  with its amount as a whole number and currency, then the total and the remaining amount in bold
+  of the tool's breakdown, its name written in the plan's language (in Turkish:
+  Ulaşım, Konaklama, Yeme-İçme, Aktiviteler, Diğer), with its amount as a whole
+  number and currency, then the total and the remaining amount (negative if over
+  budget) in bold. No other rows.
 - "## " heading for practical travel tips: 3 to 5 bullets, each starting with a
   bold keyword, two sentences at most
 Do not add a separate heading above the days.
@@ -113,6 +126,10 @@ def _get_checkpointer(thread_id: str) -> MemorySaver:
 class AgentState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     steps: Annotated[list[dict], lambda left, right: left + right]
+
+
+class UnknownDestination(ValueError):
+    """The agent does not recognise the destination as a real place."""
 
 
 @dataclass
@@ -374,8 +391,11 @@ def generate_travel_plan(destination: str, days: int, budget: float,
         thread_id or str(uuid.uuid4()), model,
         [_system_message(language, past_trips), _request_message(trip)], on_event,
     ))
+    plan = _final_plan(state)
+    if "UNKNOWN_DESTINATION" in plan:
+        raise UnknownDestination(destination)
     result = AgentRunResult(
-        plan=_final_plan(state), steps=state["steps"], remembered_trips=past_trips,
+        plan=plan, steps=state["steps"], remembered_trips=past_trips,
         places=_extract_places(state["messages"]),
     )
     if not user_id:  # planned without an account: nothing to save it to

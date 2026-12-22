@@ -9,7 +9,7 @@ DAY_HEADING = re.compile(
 )
 SECTION_HEADING = re.compile(r"^#{1,2}\s+\S")
 SLOT = re.compile(r"^\s*[-*+]\s+\*\*(.+?)\*\*\s*:?\s*(.*)$")
-TOTAL_ROW = re.compile(r"\b(?:total|remaining|toplam|kalan)\b", re.IGNORECASE)
+TOTAL_ROW = re.compile(r"\b(?:total|remaining|budget|per person|toplam|kalan|bütçe|kişi başı)\b", re.IGNORECASE)
 RULE = re.compile(r"^\s*(?:-{3,}|\*{3,}|_{3,})\s*$")
 
 

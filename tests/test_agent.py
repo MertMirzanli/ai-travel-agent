@@ -13,6 +13,7 @@ import sys
 from datetime import date, timedelta
 
 import pytest
+from langchain_core.messages import AIMessage
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -21,7 +22,9 @@ from mcp_server import calculate_travel_budget, get_climate_normals
 import memory_store
 import destination_tips
 import agent
-from links import booking_hotels_link, google_flights_link
+from calendar_export import plan_to_ics
+from links import booking_hotels_link, google_flights_link, map_link
+from sharing import read_share_token, share_token
 from pdf_export import plan_to_pdf
 import photos
 from plan_view import day_slots, localize_plan, read_budget, return_date, split_plan, split_sections, split_title
@@ -120,32 +123,38 @@ def fake_supabase(monkeypatch):
     return client
 
 
+def _budget(**changes):
+    return calculate_travel_budget(**{
+        "return_ticket_per_person": 200, "local_transport_per_person_per_day": 5, "room_per_night": 60,
+        "food_per_person_per_day": 30, "attractions_per_person": 40, "other_total": 35,
+        "travelers": 1, "days": 5, "total_budget": 700,
+        "prices_currency": "EUR", "budget_currency": "EUR", **changes,
+    })
+
+
 def test_calculate_travel_budget_within_budget():
-    result = calculate_travel_budget(
-        accommodation=150, food=150, transport=220, attractions=40, other=40,
-        total_budget=600,
-    )
-    assert result["estimated_total"] == 600
-    assert result["remaining_budget"] == 0
-    assert result["within_budget"] is True
+    result = _budget()
+    assert result["breakdown"] == {"transport": 225, "accommodation": 240, "food": 150, "attractions": 40, "other": 35}
+    assert (result["estimated_total"], result["remaining_budget"], result["within_budget"]) == (690, 10, True)
+    assert "what_to_do" not in result
 
 
-def test_calculate_travel_budget_over_budget():
-    result = calculate_travel_budget(
-        accommodation=200, food=200, transport=300, attractions=50, other=50,
-        total_budget=600,
-    )
-    assert result["estimated_total"] == 800
-    assert result["remaining_budget"] == -200
+def test_calculate_travel_budget_counts_every_traveler_and_room():
+    result = _budget(travelers=3)
+    assert result["breakdown"]["transport"] == 675
+    assert result["breakdown"]["accommodation"] == 480  # two double rooms, four nights
     assert result["within_budget"] is False
+    assert result["remaining_budget"] == 700 - result["estimated_total"]
+    assert str(-result["remaining_budget"]) in result["what_to_do"]
 
 
-def test_calculate_travel_budget_rejects_negative_values():
-    result = calculate_travel_budget(
-        accommodation=-10, food=100, transport=100, attractions=0, other=0,
-        total_budget=300,
-    )
-    assert "error" in result
+def test_calculate_travel_budget_rejects_impossible_values():
+    assert "error" in _budget(room_per_night=-10)
+    assert "error" in _budget(travelers=0)
+
+
+def test_calculate_travel_budget_rejects_prices_in_another_currency():
+    assert "Convert" in _budget(prices_currency="TRY")["error"]
 
 
 class _FakeHttpResponse:
@@ -410,7 +419,9 @@ def test_sample_trip_fills_every_part_of_the_plan_page():
         parts = split_plan(samples[language]["plan"])
         assert len(parts.days) == 5
         assert all(len(day_slots(body)) == 3 for _, _, body in parts.days)
-        assert any(read_budget(text) for _, text in split_sections(parts.extras))
+        [budget] = filter(None, (read_budget(text) for _, text in split_sections(parts.extras)))
+        assert len(budget.items) == 5
+        assert sum(amount for _, _, amount in budget.items) <= 2000  # the example's budget
 
 
 def test_city_photos_resolve_turkish_names_and_skip_non_places(monkeypatch):
@@ -433,6 +444,53 @@ def test_city_photos_resolve_turkish_names_and_skip_non_places(monkeypatch):
     assert found["Atina, Yunanistan"]["url"] == "https://img/Athens.jpg"
     # The credit lookup failed, so the source page has to carry the attribution.
     assert found["Atina, Yunanistan"]["source"].endswith("File:Athens.jpg")
+
+
+def test_share_links_only_open_the_trip_they_were_made_for(monkeypatch):
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "test-secret")
+    token = share_token("trip-1")
+    assert read_share_token(token) == "trip-1"
+    assert read_share_token(token.replace("trip-1", "trip-2")) is None
+    assert read_share_token("trip-1") is None
+    assert read_share_token("trip-1.ş") is None
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "another-secret")
+    assert read_share_token(token) is None
+
+
+def test_get_trip_leaves_out_the_account(fake_supabase):
+    trip_id = _save()
+    trip = memory_store.get_trip(trip_id)
+    assert trip["destination"] == "Lisbon, Portugal"
+    assert "user_id" not in trip
+    assert memory_store.get_trip("missing") is None
+
+
+def test_plan_to_ics_has_one_event_per_day():
+    plan = ("# Lizbon\n\n## Day 1: Alfama, kale\n- **Sabah:** Şato; *manzara*, uzun " + "ğ" * 80 + "\n- **Akşam:** Fado\n\n"
+            "## Day 2: Belém\n- Kule\n\n## Budget\n| A | B |")
+    ics = plan_to_ics(plan, "Lizbon", date(2027, 2, 28), "tr").decode()
+    assert ics.count("BEGIN:VEVENT") == 2
+    assert "DTSTART;VALUE=DATE:20270228" in ics and "DTSTART;VALUE=DATE:20270301" in ics
+    assert "SUMMARY:Lizbon: Alfama\\, kale" in ics
+    assert all(len(line.encode()) <= 75 for line in ics.split("\r\n"))
+    assert "Şato\\; manzara\\, uzun" in ics.replace("\r\n ", "")
+
+
+def test_map_link_searches_one_place_and_routes_through_several():
+    assert "/maps/search/" in map_link(["Colosseum"], "Rome")
+    route = map_link(["Colosseum", "Pantheon", "Trevi Fountain"], "Rome")
+    assert "origin=Colosseum%2C+Rome" in route and "waypoints=Pantheon%2C+Rome" in route
+
+
+def test_agent_refuses_places_that_do_not_exist(monkeypatch):
+    monkeypatch.setenv("GOOGLE_API_KEY", "test")
+
+    async def fake_turn(*args, **kwargs):
+        return {"messages": [AIMessage(content="UNKNOWN_DESTINATION")], "steps": []}
+
+    monkeypatch.setattr(agent, "_run_agent_turn", fake_turn)
+    with pytest.raises(agent.UnknownDestination):
+        agent.generate_travel_plan("asdfqwer", 3, 600, [], "Balanced")
 
 
 def test_plan_to_pdf_handles_turkish_tables_and_emoji():

@@ -13,7 +13,11 @@ product backlog behind every feature.
   interests and travel style.
 - Itemized budget breakdown (accommodation, food, transport, attractions,
   other), calculated by a `calculate_travel_budget` tool served over **MCP
-  (Model Context Protocol)** rather than bound directly in-process.
+  (Model Context Protocol)** rather than bound directly in-process. The agent
+  passes unit prices and the tool works out rooms, nights and people.
+- A clear notice when the estimate is higher than the traveler's budget,
+  instead of prices lowered to fit it. Destinations the agent does not
+  recognize as a real place are refused.
 - A real, live currency conversion tool (`get_exchange_rate`) that the agent
   calls on its own judgment — only when the destination's local currency
   differs from the traveler's budget currency — to quote the budget in
@@ -28,8 +32,11 @@ product backlog behind every feature.
 - Flight and hotel search links (Google Flights, Booking.com), pre-filled
   with the trip's origin, destination, dates and number of travelers.
 - Each day is shown as a card with a photo and a morning / afternoon / evening
-  split, next to a map, the budget as bars and the usual weather. The plan can
-  be downloaded as a PDF.
+  split, next to a map, the budget as bars and the usual weather. Each day
+  links to its route in Google Maps. The plan can be downloaded as a PDF or as
+  a calendar file (`.ics`).
+- **Share a saved trip** with a read-only link. It shows the plan, dates and
+  budget, not the account it belongs to. Deleting the trip closes the link.
 - Photos of cities and sights come from Wikipedia, with author and license
   credited at the bottom of the page.
 - A real example plan (5 days in Tokyo) that visitors can open without
@@ -37,7 +44,8 @@ product backlog behind every feature.
 - Interface and plans in English or Turkish.
 - Live progress: each model and tool call is listed on screen as it starts.
 - Planning without an account: visitors can create a few plans before
-  signing in. Those plans are not saved.
+  signing in. The open plan survives a page reload for up to a day, and moves
+  to My Trips if the visitor signs in.
 - An observable agent: an in-app "what did the agent actually do" panel
   shows every reasoning/tool step with timing, instead of a black box.
 - Long-term memory across sessions: the agent recalls trips it planned for
@@ -127,8 +135,10 @@ free tier; the UI still surfaces a clear error if every attempt fails.
 
 **Accounts**: the app uses Streamlit's built-in `st.login()` / `st.user`
 (OIDC, via Google) instead of a custom password system. My Trips and
-Destinations require being signed in. Planning does not, but plans made
-without an account are not saved, and are capped per session and per day
+Destinations require being signed in. Planning does not. A plan made without
+an account is kept in the server's memory for up to a day, found again through
+a random token in the `travel_draft` cookie, and saved to the account if the
+visitor signs in; a server restart clears it. Guest plans are capped per session and per day
 (`GUEST_RUNS_PER_SESSION`, `GUEST_RUNS_PER_DAY` in `app.py`) to protect the
 Gemini quota.
 The traveler's Google email is used as the `user_id` that scopes the `trips`
@@ -214,6 +224,9 @@ Cloud OAuth client configuration this requires.
   photos to the `destination-photos` Supabase Storage bucket.
 - `mcp_server.py`: the MCP server exposing `calculate_travel_budget`,
   `get_exchange_rate`, `get_climate_normals` and `locate_places`.
+- `sharing.py`: signs and checks the links of shared trips. The signature uses
+  `SUPABASE_SERVICE_KEY`, so changing that key ends every link made before.
+- `calendar_export.py`: turns a plan into an `.ics` file, one event per day.
 - `plan_view.py`: splits the plan's Markdown into overview, days, parts of the
   day and budget rows.
 - `photos.py`: finds city and sight photos and their credits on Wikipedia.
@@ -224,7 +237,7 @@ Cloud OAuth client configuration this requires.
 - `i18n.py`: every interface text in English and Turkish.
 - `migrations/`: SQL to run in Supabase when the schema changes.
 - `links.py`: builds real, pre-filled Google Flights / Booking.com search
-  URLs from the trip's cities and dates.
+  URLs from the trip's cities and dates, and Google Maps links for each day.
 - `requirements.txt`: Python dependencies.
 - `.env.example`: API configuration template (no real secrets).
 - `.streamlit/config.toml`: theme colors, fonts and static file serving.
