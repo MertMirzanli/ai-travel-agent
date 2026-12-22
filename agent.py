@@ -83,20 +83,22 @@ Structure the Markdown exactly like this, because the app splits it into tabs:
 - one "## Day N: short title" heading per day. Keep the English word "Day" in
   this heading even when the plan is in another language.
 - under each day exactly three bullets and nothing else, for the morning, the
-  afternoon and the evening. Start each with that part of the day in bold, in the
-  plan's language, e.g. "- **Morning:** ..." (in Turkish: Sabah, Öğleden sonra,
-  Akşam). One or two sentences per bullet.
+  afternoon and the evening. Start each with that part of the day in bold and a
+  colon. One or two sentences per bullet.
 - "## " heading for the budget, with a two-column table: one row per category
-  of the tool's breakdown, its name written in the plan's language (in Turkish:
-  Ulaşım, Konaklama, Yeme-İçme, Aktiviteler, Diğer), with its amount as a whole
-  number and currency, then the total and the remaining amount (negative if over
-  budget) in bold. No other rows.
+  of the tool's breakdown with its amount as a whole number and currency, then the
+  total and the remaining amount (negative if over budget) in bold. No other rows.
 - "## " heading for practical travel tips: 3 to 5 bullets, each starting with a
   bold keyword, two sentences at most
 Do not add a separate heading above the days.
 """
 
 LANGUAGE_NAMES = {"en": "English", "tr": "Turkish"}
+DAY_PARTS = {"en": "Morning, Afternoon, Evening", "tr": "Sabah, Öğleden sonra, Akşam"}
+BUDGET_ROWS = {
+    "en": "Transport, Accommodation, Food, Attractions, Other, Total, Remaining",
+    "tr": "Ulaşım, Konaklama, Yeme-İçme, Aktiviteler, Diğer, Toplam, Kalan",
+}
 
 MCP_SERVER_PARAMS = StdioServerParameters(
     command=sys.executable,
@@ -332,7 +334,9 @@ async def _run_agent_turn(thread_id: str, model: str, new_messages: list,
 def _system_message(language: str, past_trips: list[dict]) -> SystemMessage:
     return SystemMessage(content=(
         SYSTEM_PROMPT
-        + f"\nWrite the whole plan in {LANGUAGE_NAMES[language]}.\n"
+        + f"\nWrite the whole plan in {LANGUAGE_NAMES[language]}. "
+        + f"Name the parts of the day exactly: {DAY_PARTS[language]}. "
+        + f"Name the rows of the budget table exactly: {BUDGET_ROWS[language]}.\n"
         + _memory_prompt_block(past_trips)
     ))
 

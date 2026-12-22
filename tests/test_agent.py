@@ -496,6 +496,14 @@ def test_map_link_searches_one_place_and_routes_through_several():
     assert "origin=Colosseum%2C+Rome" in route and "waypoints=Pantheon%2C+Rome" in route
 
 
+def test_fixed_words_are_given_in_the_language_of_the_plan():
+    english, turkish = (agent._system_message(language, []).content for language in ("en", "tr"))
+    assert "Transport, Accommodation" in english and "Ulaşım" not in english
+    assert "Morning, Afternoon" in english and "Sabah" not in english
+    assert "Ulaşım, Konaklama" in turkish and "Transport, Accommodation" not in turkish
+    assert "Sabah, Öğleden sonra" in turkish and "Morning, Afternoon" not in turkish
+
+
 def test_agent_refuses_places_that_do_not_exist(monkeypatch):
     monkeypatch.setenv("GOOGLE_API_KEY", "test")
 
