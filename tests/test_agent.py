@@ -23,6 +23,7 @@ import memory_store
 import destination_tips
 import agent
 from calendar_export import plan_to_ics
+from cities import city_suggestions
 from links import booking_hotels_link, google_flights_link, map_link
 from sharing import read_share_token, share_token
 from pdf_export import plan_to_pdf
@@ -474,6 +475,19 @@ def test_plan_to_ics_has_one_event_per_day():
     assert "SUMMARY:Lizbon: Alfama\\, kale" in ics
     assert all(len(line.encode()) <= 75 for line in ics.split("\r\n"))
     assert "Şato\\; manzara\\, uzun" in ics.replace("\r\n ", "")
+
+
+def test_city_suggestions_are_complete_in_both_languages():
+    for language, rome, italy in (("tr", "Roma", "İtalya"), ("en", "Rome", "Italy")):
+        data = city_suggestions(language)
+        labels = [(city["name"], city["country"]) for city in data["cities"]]
+        assert (rome, italy) in labels
+        assert len(labels) == len(set(labels))
+        assert all(all(city["also"]) and "=" not in city["value"] for city in data["cities"])
+        assert all(len(group["cities"]) == 6 for group in data["groups"])
+    values = {city["name"]: city["value"] for city in city_suggestions("tr")["cities"]}
+    assert values["Santiago"] == "Santiago, Şili"  # several cities share this name
+    assert values["Kapadokya"] == "Kapadokya"
 
 
 def test_map_link_searches_one_place_and_routes_through_several():
