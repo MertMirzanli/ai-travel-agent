@@ -45,9 +45,22 @@ IDEAS = [("tokyo", "Tokyo", "Tokyo"), ("vienna", "Vienna", "Viyana"), ("rome", "
 GUEST_RUNS_PER_SESSION = 3
 GUEST_RUNS_PER_DAY = 40
 
-# The open plan is also kept here for a day, found again through a cookie, so
-# that signing in or reloading the page does not lose it.
-DRAFT_COOKIE = "travel_draft"
+# The open plan is also kept here for a day, so that signing in or reloading the
+# page does not lose it. The browser remembers which one is its own. That goes
+# through a component because Streamlit Cloud does not pass our cookies on.
+browser_memory = st.components.v2.component("browser_memory", js="""
+export default function ({ data, setStateValue, parentElement }) {
+  try {
+    if (data.draft) {
+      localStorage.setItem("travel_draft", data.draft);
+    } else if (!parentElement.asked) {
+      parentElement.asked = true;
+      const draft = localStorage.getItem("travel_draft");
+      if (draft) setStateValue("draft", draft);
+    }
+  } catch (error) { /* storage is blocked: the plan just won't survive a reload */ }
+}
+""")
 DRAFT_SECONDS = 24 * 3600
 MAX_DRAFTS = 300
 
@@ -110,7 +123,6 @@ def keep_draft() -> None:
         "trip": dict(state.trip), "thread_id": state.thread_id, "steps": state.agent_steps,
         "owner": user_id, "at": time.time(), "open": True,
     }
-    state.set_cookie = True
 
 
 def load_draft(draft: dict) -> None:
@@ -118,19 +130,17 @@ def load_draft(draft: dict) -> None:
     state.agent_steps, state.remembered_trips = draft["steps"], []
 
 
-def restore_draft() -> None:
+def restore_draft(token: str) -> None:
     """Brings back the plan after a reload. A plan made without an account is
     saved to the account the visitor has just signed in to."""
-    token = st.context.cookies.get(DRAFT_COOKIE)
     draft = drafts().get(token)
     if not draft or time.time() - draft["at"] > DRAFT_SECONDS or draft["owner"] not in ("", user_id):
         return
     state.draft = token
-    load_draft(draft)
-    if draft["open"]:
-        state.page = "plan"
-    if user_id and not draft["owner"]:
-        trip = state.trip
+    adopt = user_id and not draft["owner"]
+    if adopt:
+        trip = draft["trip"]
+        draft["owner"] = user_id  # first, so that a second tab does not save it again
         try:
             trip["id"] = remember_trip(
                 user_id, trip["destination"], trip["origin"], trip["days"], trip["budget"], trip["currency"],
@@ -138,12 +148,15 @@ def restore_draft() -> None:
                 trip["start_date"].isoformat(), trip["language"], trip["places"],
             )
             trip["saved"] = True
-            state.page = "plan"
             st.toast(t("saved"))
         except Exception as exc:  # noqa: BLE001 - database or network failure
             logger.error("Could not save the plan after sign-in: %s", exc)
-            return
-        keep_draft()
+            draft["owner"] = ""
+            trip["saved"] = False
+    if not state.trip:  # nothing else was opened in the meantime
+        load_draft(draft)
+        if draft["open"] or adopt:
+            state.page = "plan"
 
 
 def forget_draft() -> None:
@@ -174,18 +187,23 @@ def share_link(trip_id: str) -> str:
 
 def page_effects() -> None:
     """The two things Streamlit cannot do itself: scroll up when another page
-    opens, and set the cookie that leads back to the open plan."""
-    script = ""
-    if state.pop("scroll_top", False):
-        script += "document.querySelector('[data-testid=\"stMain\"]')?.scrollTo(0, 0);"
-    if state.pop("set_cookie", False):
-        script += (
-            f"document.cookie = '{DRAFT_COOKIE}={state.draft}; path=/; max-age={DRAFT_SECONDS}; SameSite=Lax'"
-            " + (location.protocol === 'https:' ? '; Secure' : '');"
-        )
+    opens, and let the browser remember its open plan."""
     with st.container(key="effects"):
-        if script:  # the random part makes the browser run it every time
-            st.html(f"<script>/* {uuid.uuid4().hex} */ {script}</script>", unsafe_allow_javascript=True)
+        remembered = browser_memory(
+            key="browser_memory", data={"draft": state.get("draft")}, on_draft_change=lambda: None
+        ).draft
+        if state.pop("scroll_top", False):  # the random part makes the browser run it every time
+            st.html(
+                f"<script>/* {uuid.uuid4().hex} */"
+                "document.querySelector('[data-testid=\"stMain\"]')?.scrollTo(0, 0);</script>",
+                unsafe_allow_javascript=True,
+            )
+    if remembered and "asked_draft" not in state:
+        state.asked_draft = True
+        if not state.get("draft"):
+            restore_draft(remembered)
+            if state.get("draft"):
+                st.rerun()
 
 
 def page_head(title: str, text: str = "") -> None:
@@ -887,7 +905,6 @@ def plan_page(trip: dict) -> None:
 
 if "started" not in state:
     state.started = True
-    restore_draft()
     if st.query_params.get("plan"):
         open_shared(st.query_params["plan"])
 
