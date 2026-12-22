@@ -50,14 +50,14 @@
 
 /* The white form bars that sit on the heroes */
 .st-key-bar [data-testid="stHorizontalBlock"], .st-key-change [data-testid="stHorizontalBlock"] { gap: 1px; background: var(--line); border-radius: 12px; overflow: hidden; flex-wrap: wrap; align-items: stretch; }
-.st-key-bar [data-testid="stColumn"], .st-key-change [data-testid="stColumn"] { background: #fff; min-width: 0; width: auto; padding: .6rem .3rem .3rem 1rem; }
+.st-key-bar [data-testid="stColumn"], .st-key-change [data-testid="stColumn"] { background: #fff; min-width: 0; width: auto; }
 .st-key-bar [data-testid="stColumn"]:nth-child(-n+2) { flex: 2 1 150px; }
 .st-key-bar [data-testid="stColumn"]:nth-child(3) { flex: 1.6 1 130px; }
 .st-key-bar [data-testid="stColumn"]:nth-child(4), .st-key-bar [data-testid="stColumn"]:nth-child(5) { flex: 1 1 70px; }
 .st-key-bar [data-testid="stColumn"]:nth-child(6) { flex: 1.2 1 110px; }
 .st-key-bar [data-testid="stColumn"]:nth-child(7) { flex: 1.2 1 105px; }
 .st-key-bar [data-testid="stColumn"]:last-child { flex: 2 1 165px; }
-.st-key-change [data-testid="stColumn"]:first-child { flex: 8 1 260px; padding-block: .5rem; }
+.st-key-change [data-testid="stColumn"]:first-child { flex: 8 1 260px; }
 .st-key-change [data-testid="stColumn"]:last-child { flex: 2 1 165px; }
 .st-key-bar [data-testid="stColumn"]:last-child, .st-key-change [data-testid="stColumn"]:last-child { padding: 0; background: var(--brick); }
 .st-key-bar [data-testid="stColumn"]:last-child *, .st-key-change [data-testid="stColumn"]:last-child * { height: 100%; }
@@ -75,6 +75,13 @@
 .st-key-bar [data-testid="stNumberInputStepUp"], .st-key-bar [data-testid="stNumberInputStepDown"] { display: none; }
 .st-key-hero [data-testid="stExpander"] [data-testid="stVerticalBlock"], .st-key-plan_hero [data-testid="stExpander"] [data-testid="stVerticalBlock"] { gap: .4rem; }
 .st-key-hero [data-testid="stExpander"] details, .st-key-hero [data-testid="stStatusWidget"], .st-key-plan_hero [data-testid="stExpander"] details { background: #fff; border-radius: 12px; border: 0; }
+
+/* A field fills its whole white box, with the label lying over it, so a click anywhere in the box reaches the field */
+.st-key-bar [data-testid="stWidgetLabel"] { position: absolute; z-index: 1; top: .6rem; left: 1rem; pointer-events: none; }
+:is(.st-key-bar, .st-key-change) :is([data-testid="stTextInputRootElement"], [data-testid="stNumberInputContainer"], [data-testid="stDateInputField"], .react-aria-ComboBox > div) { height: auto; }
+.st-key-bar :is(input, .react-aria-DateField > div) { height: 82px; box-sizing: border-box; padding: 40px .3rem 6px 1rem !important; }
+.st-key-bar :is([data-testid="stDateInputField"], .react-aria-ComboBox) button { padding-top: 34px; }
+.st-key-change [data-testid="stTextInputRootElement"] input { height: 58px; padding: 0 1rem !important; }
 
 /* City suggestions under From and To */
 .city-panel { position: fixed; z-index: 1000000; overflow-y: auto; box-sizing: border-box; padding: .5rem; background: #fff; color: var(--ink); border-radius: 12px; box-shadow: 0 12px 40px rgba(12,32,26,.28); font-family: Figtree, sans-serif; font-size: 1rem; }
