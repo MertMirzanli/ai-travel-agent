@@ -23,11 +23,12 @@ from memory_store import (
     all_known_destinations, delete_trip, get_trip, has_planned_trip, recall_all_trips, remember_trip,
 )
 from pdf_export import plan_to_pdf
-from photos import article_photos, city_photos, english_titles
+from photos import article_intros, article_photos, city_photos, english_titles
 from plan_view import (
     Budget, day_label, day_slots, localize_plan, read_budget, return_date, split_plan, split_sections, split_title,
 )
 from sharing import read_share_token, share_token
+from trip_book import book_pages
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,12 @@ DRAFT_SECONDS = 24 * 3600
 MAX_DRAFTS = 300
 
 city_picker = st.components.v2.component("city_picker", js=(HERE / "city_picker.js").read_text(encoding="utf-8"))
+trip_book = st.components.v2.component(
+    "trip_book", js=(HERE / "trip_book.js").read_text(encoding="utf-8"),
+    css=(HERE / "trip_book.css").read_text(encoding="utf-8"), isolate_styles=False,
+)
+BOOK_LABELS = ("title", "teaser", "open", "close", "play", "pause", "back", "next", "cover", "end", "stops",
+               "next_stop", "distance", "next_day", "to_end", "source", "no_map")
 
 state = st.session_state
 state.setdefault("page", "home")  # home (the planning form) | plan (the open plan) | trips | destinations
@@ -270,6 +277,9 @@ def _cached_lookup(kind: str, key: tuple) -> dict:
         return city_photos(list(key))
     if kind == "sights":
         return article_photos(list(key))
+    if kind == "intros":
+        language, *titles = key
+        return article_intros(titles, language)
     destination, month = key
     city = lookup("cities", (destination,)).get(destination)  # already looked up for the cover photo
     weather = get_climate_normals(city["name"] if city else english_titles([destination])[destination], month)
@@ -773,6 +783,15 @@ def budget_total(budget: Budget) -> float:
     return sum(amount for _, _, amount in budget.items)
 
 
+def budget_sums(budget: Budget, trip: dict) -> list[tuple[str, float, str]]:
+    total = budget_total(budget)
+    left = trip["budget"] - total
+    sums = [("sum_total", total, "")]
+    if trip["travelers"] > 1:
+        sums.append(("sum_person", total / trip["travelers"], ""))
+    return [*sums, ("sum_left", left, "") if left >= 0 else ("sum_over", -left, "over")]
+
+
 def budget_section(budget: Budget, trip: dict) -> None:
     """The plan's budget table as bars. The sums are worked out here, so they
     are right even when the agent copied one wrong."""
@@ -782,15 +801,9 @@ def budget_section(budget: Budget, trip: dict) -> None:
         f'<i><u style="width:{amount / largest:.0%}; --c:{BAR_COLORS[i % len(BAR_COLORS)]}"></u></i></div>'
         for i, (name, _, amount) in enumerate(budget.items)
     )
-    total = budget_total(budget)
-    left = trip["budget"] - total
-    sums = [("sum_total", total, "")]
-    if trip["travelers"] > 1:
-        sums.append(("sum_person", total / trip["travelers"], ""))
-    sums.append(("sum_left", left, "") if left >= 0 else ("sum_over", -left, "over"))
     rows = "".join(
         f'<div class="{kind}"><span>{t(key)}</span><span>{money(amount, trip["currency"])}</span></div>'
-        for key, amount, kind in sums
+        for key, amount, kind in budget_sums(budget, trip)
     )
     markup(f'<h2>{t("budget_title")}</h2>')
     markup(f'<div class="bars">{bars}</div><div class="sums">{rows}</div>')
@@ -810,6 +823,37 @@ def weather_section(weather: dict, month: int) -> None:
     )
 
 
+def trip_facts(trip: dict) -> list[str]:
+    facts = [t("trip_from", origin=trip["origin"])] if trip["origin"] else []
+    if trip["start_date"]:
+        facts.append(format_range(state.lang, trip["start_date"], return_date(trip["start_date"], trip["days"])))
+    return facts + [
+        t("duration_value", days=trip["days"], nights=trip["days"] - 1) if trip["days"] > 1 else t("day_trip"),
+        travelers_text(trip["travelers"]),
+        money(trip["budget"], trip["currency"]),
+    ]
+
+
+def book_section(trip: dict, sights: dict, cover: dict | None, budgets: list[Budget | None]) -> None:
+    """The invitation to the plan as a book. The book itself opens in the browser, without a rerun."""
+    intros = lookup("intros", (state.lang, *sorted({place["name"] for place in trip["places"]})))
+    book = book_pages(trip, state.lang, sights, intros, cover, budgets)
+    budget = next(filter(None, budgets), None)
+    if budget:
+        largest = max(amount for _, _, amount in budget.items) or 1
+        book["budget"] = {
+            "items": [{"name": name.replace("*", ""), "amount": money(amount, trip["currency"]), "share": amount / largest}
+                      for name, _, amount in budget.items],
+            "sums": [{"name": t(key), "amount": money(amount, trip["currency"]), "over": kind == "over"}
+                     for key, amount, kind in budget_sums(budget, trip)],
+        }
+    labels = {name: translate(state.lang, f"tripbook_{name}") for name in BOOK_LABELS}
+    trip_book(key="trip_book", data={
+        **book, "language": state.lang, "city": short_name(trip["destination"]), "facts": " · ".join(trip_facts(trip)),
+        "labels": {**labels, "budget": t("budget_title"), "estimate": t("estimate_note")},
+    })
+
+
 def plan_hero(trip: dict, photo: dict | None) -> None:
     if photo:
         url = re.sub(r"[\"'\\<>()\s]", lambda match: f"%{ord(match[0]):02X}", photo["url"])
@@ -817,17 +861,9 @@ def plan_hero(trip: dict, photo: dict | None) -> None:
             "<style>.st-key-plan_hero { background-image: linear-gradient(to top, rgba(12,32,26,.9) 5%, "
             f'rgba(12,32,26,.45) 50%, rgba(12,32,26,0) 85%), url("{url}"); }}</style>'
         )
-    facts = [t("trip_from", origin=trip["origin"])] if trip["origin"] else []
-    if trip["start_date"]:
-        facts.append(format_range(state.lang, trip["start_date"], return_date(trip["start_date"], trip["days"])))
-    facts += [
-        t("duration_value", days=trip["days"], nights=trip["days"] - 1) if trip["days"] > 1 else t("day_trip"),
-        travelers_text(trip["travelers"]),
-        money(trip["budget"], trip["currency"]),
-    ]
     with st.container(key="plan_hero"):
         markup(f'<h1>{html.escape(short_name(trip["destination"]))}</h1>'
-               f'<p class="hero-text">{html.escape(" · ".join(facts))}</p>')
+               f'<p class="hero-text">{html.escape(" · ".join(trip_facts(trip)))}</p>')
         if trip.get("sample") or trip.get("shared"):
             if st.button(t("sample_own"), type="primary"):
                 go("home")
@@ -876,6 +912,8 @@ def plan_page(trip: dict) -> None:
                 st.markdown(md(overview))
             if state.get("remembered_trips"):
                 st.caption(t("memory_note", places=", ".join(row["destination"] for row in state.remembered_trips)))
+            if trip["places"] and parts.days:
+                book_section(trip, sights, hero, budgets)
             for number, day_title, body in parts.days:
                 sight = of_day.get(number, "")
                 day_card(trip, number, day_title, body, sights.get(sight), sight)

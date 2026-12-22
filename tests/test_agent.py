@@ -29,6 +29,7 @@ from sharing import read_share_token, share_token
 from pdf_export import plan_to_pdf
 import photos
 from plan_view import day_slots, localize_plan, read_budget, return_date, split_plan, split_sections, split_title
+from trip_book import book_pages
 
 
 class _FakeResult:
@@ -406,6 +407,15 @@ def test_read_budget_reads_amounts_as_people_write_them():
     assert budget.note == "Tahmindir."
 
 
+def test_read_budget_also_reads_a_list():
+    for line in ("- **{}:** {}", "* {}: **{}**", "{}: {}"):
+        rows = [("Ulaşım", "275 EUR"), ("Yeme-İçme", "1.250 EUR"), ("Toplam", "1.525 EUR"), ("Kalan", "-115 EUR")]
+        budget = read_budget("\n".join(line.format(*row) for row in rows) + "\n\nTahmindir.")
+        assert [(name, amount) for name, _, amount in budget.items] == [("Ulaşım", 275), ("Yeme-İçme", 1250)]
+        assert [name for name, _ in budget.totals] == ["Toplam", "Kalan"] and budget.note == "Tahmindir."
+    assert read_budget("- **Metro:** 2 EUR\n- **Taksi:** 20 EUR\n- **Hava:** 14 derece") is None
+
+
 def test_read_budget_gives_up_on_unexpected_tables():
     assert read_budget("About 500 EUR in total.") is None
     assert read_budget("| A | B | C |\n|---|---|---|\n| Food | 100 | EUR |") is None
@@ -445,6 +455,39 @@ def test_city_photos_resolve_turkish_names_and_skip_non_places(monkeypatch):
     assert found["Atina, Yunanistan"]["url"] == "https://img/Athens.jpg"
     # The credit lookup failed, so the source page has to carry the attribution.
     assert found["Atina, Yunanistan"]["source"].endswith("File:Athens.jpg")
+
+
+def test_article_intros_use_the_language_of_the_plan(monkeypatch):
+    def fake_query(api, titles, **params):
+        if "lllang" in params:
+            assert "en.wikipedia" in api
+            return {"redirects": [{"from": "Sensoji", "to": "Sensō-ji"}], "pages": [
+                {"title": "Sensō-ji", "langlinks": [{"title": "Sensō-ji (Tokyo)"}]}, {"title": "Shibuya Crossing"}]}
+        assert "tr.wikipedia" in api and titles == ["Sensō-ji (Tokyo)"]
+        return {"pages": [{"title": "Sensō-ji (Tokyo)", "extract": "Sensō-ji (浅草寺) bir Budist tapınağıdır."}]}
+
+    monkeypatch.setattr(photos, "_query", fake_query)
+    found = photos.article_intros(["Sensoji", "Shibuya Crossing"], "tr")
+    assert list(found) == ["Sensoji"]
+    assert found["Sensoji"]["name"] == "Sensō-ji"
+    assert found["Sensoji"]["text"] == "Sensō-ji bir Budist tapınağıdır."
+    assert photos._intro("A tower (T; x (y)), is in Tokyo. It is behind M (678 m (2,227 ft) and B.") == "A tower is in Tokyo."
+
+
+def test_trip_book_has_every_day_with_its_stops():
+    with open(os.path.join(os.path.dirname(photos.__file__), "sample_trip.json"), encoding="utf-8") as file:
+        sample = json.load(file)
+    place = {"name": "Tokyo Skytree", "lat": 35.7, "lon": 139.8, "day": 1}
+    trip = {"plan": sample["tr"]["plan"], "places": [place], "start_date": date(2027, 4, 14)}
+    budgets = [read_budget(body) for _, body in split_sections(split_plan(trip["plan"]).extras)]
+    photo = {"url": "https://x/a.jpg", "author": "Ada", "license": "CC0", "source": "https://x"}
+    book = book_pages(trip, "tr", {"Tokyo Skytree": photo}, {}, None, budgets)
+    first, second = book["days"][:2]
+    assert len(book["days"]) == 5 and "14 Nisan" in first["when"] and "15 Nisan" in second["when"]
+    assert [slot["name"] for slot in first["slots"]] == ["Sabah", "Öğleden sonra", "Akşam"]
+    assert first["stops"][0]["name"] == "Tokyo Skytree" and first["photo"]["credit"] == "Ada, CC0"
+    assert second["stops"] == [] and second["photo"] is None
+    assert book["tips"] and "**" not in json.dumps(book)
 
 
 def test_share_links_only_open_the_trip_they_were_made_for(monkeypatch):

@@ -37,6 +37,9 @@ product backlog behind every feature.
   a calendar file (`.ics`).
 - **Share a saved trip** with a read-only link. It shows the plan, dates and
   budget, not the account it belongs to. Deleting the trip closes the link.
+- **Trip book**: the plan can be opened as a book. Each day is a page with its
+  photo and programme, facing a 3D map of its stops. Every stop has a photo and
+  a short introduction from Wikipedia, and the whole trip can be played.
 - Photos of cities and sights come from Wikipedia, with author and license
   credited at the bottom of the page.
 - A real example plan (5 days in Tokyo) that visitors can open without
@@ -230,7 +233,10 @@ Cloud OAuth client configuration this requires.
 - `calendar_export.py`: turns a plan into an `.ics` file, one event per day.
 - `plan_view.py`: splits the plan's Markdown into overview, days, parts of the
   day and budget rows.
-- `photos.py`: finds city and sight photos and their credits on Wikipedia.
+- `photos.py`: finds city and sight photos, their credits and short
+  introductions on Wikipedia.
+- `trip_book.py`: lays a plan out as the pages of the trip book. `trip_book.js`
+  and `trip_book.css` draw it, with MapLibre GL JS and OpenFreeMap maps.
 - `style.css`: the look of every page.
 - `static/`: photos and credits (`CREDITS.md`) for the home page.
 - `sample_trip.json`: the example Tokyo plan in English and Turkish.
