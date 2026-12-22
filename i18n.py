@@ -13,10 +13,15 @@ STRINGS: dict[str, tuple[str, str]] = {
     "sign_in_google": ("Sign in with Google", "Google ile giriş yap"),
     "sign_out": ("Sign out", "Çıkış yap"),
     "account": ("Account", "Hesap"),
-    "wall_title": ("Sign in to continue", "Devam etmek için giriş yap"),
-    "wall_text": (
-        "Your trips are saved to your account, and only people who planned a trip to a place can post about it.",
-        "Gezilerin hesabına kaydedilir. Bir yer hakkında sadece oraya gezi planlamış kişiler paylaşım yapabilir.",
+    "wall_trips_title": ("Sign in to see your trips", "Gezilerini görmek için giriş yap"),
+    "wall_trips_text": (
+        "Plans you make while signed in are kept here. You can open, change and share them from any device.",
+        "Giriş yaptıktan sonra yaptığın planlar burada durur. Her cihazdan açabilir, değiştirebilir, paylaşabilirsin.",
+    ),
+    "wall_destinations_title": ("Sign in to see destinations", "Yerleri görmek için giriş yap"),
+    "wall_destinations_text": (
+        "Photos and notes from people who planned trips here, one page per place. Names are shown, so it is for members only.",
+        "Buradan gezi planlamış kişilerin fotoğrafları ve notları, her yer için ayrı sayfada. İsimler göründüğü için sadece üyelere açık.",
     ),
     # Home
     "home_title": ("Your trip, planned while the kettle boils.", "Çay demlenene kadar gezi planın hazır."),
@@ -25,7 +30,7 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Nereye gideceğini ve bütçeni yaz. Gün gün planı, haritayı ve tahmini bütçeyi çıkarır.",
     ),
     "open_plan": ("Back to your {place} plan", "{place} planına dön"),
-    "sample_title": ("Five days in Tokyo for 1,500 euros", "1.500 euro ile beş gün Tokyo"),
+    "sample_title": ("Five days in Tokyo for 2,000 euros", "2.000 euro ile beş gün Tokyo"),
     "sample_text": (
         "From a plan this app made for one person leaving from Istanbul. The AI estimated the amounts.",
         "Uygulamanın İstanbul çıkışlı, bir kişilik gezi için hazırladığı plandan. Tutarlar yapay zekânın tahminidir.",
@@ -72,8 +77,8 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Nereden gideceğini yaz. Uçuş tahmini buna göre yapılıyor.",
     ),
     "guest_note": (
-        "You can plan without signing in, but the plan won't be saved.",
-        "Giriş yapmadan da plan oluşturabilirsin ama kaydedilmez.",
+        "No account needed. If you sign in later, the plan moves to My trips.",
+        "Hesap açman gerekmez. Sonradan giriş yaparsan plan Gezilerim'e taşınır.",
     ),
     "guest_limit": (
         "The limit for planning without an account is reached. Sign in to continue.",
@@ -90,12 +95,12 @@ STRINGS: dict[str, tuple[str, str]] = {
     "step_locate_places": ("Finding the sights on the map", "Gezilecek yerleri haritada buluyor"),
     "step_calculate_travel_budget": ("Adding up the budget", "Bütçeyi topluyor"),
     "step_retry": ("Gemini didn't respond, trying again ({detail}/3)", "Gemini yanıt vermedi, tekrar deniyor ({detail}/3)"),
-    "plan_failed": ("Could not create the plan: {error}", "Plan oluşturulamadı: {error}"),
+    "plan_failed": ("Could not create the plan.", "Plan oluşturulamadı."),
     "plan_failed_hint": (
         "Wait a minute and try again. If it keeps failing, the Gemini quota may be used up.",
         "Bir dakika bekleyip tekrar dene. Devam ederse Gemini kotası dolmuş olabilir.",
     ),
-    "refine_failed": ("Could not update the plan: {error}", "Plan güncellenemedi: {error}"),
+    "refine_failed": ("Could not update the plan.", "Plan güncellenemedi."),
     # Plan
     "saved": ("Saved to My trips", "Gezilerim'e kaydedildi"),
     "not_saved": (
@@ -103,9 +108,38 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Plan hazır ama Gezilerim'e kaydedilemedi. Kaybetmemek için indir.",
     ),
     "guest_not_saved": (
-        "This plan is not saved, and signing in now will clear it. Download the PDF to keep it.",
-        "Bu plan kaydedilmedi, şimdi giriş yaparsan silinir. Kaybetmemek için PDF'i indir.",
+        "This plan is only in this browser, for a day at most. Sign in to keep it and share it with a link.",
+        "Bu plan sadece bu tarayıcıda ve en fazla bir gün durur. Kalıcı olması ve linkle paylaşmak için giriş yap.",
     ),
+    "sign_in_save": ("Sign in and save", "Giriş yap ve kaydet"),
+    "over_budget": (
+        "This trip does not fit your budget. Realistic estimate: {total}. Your budget: {budget}.",
+        "Bu gezi bütçene sığmıyor. Gerçekçi tahmin: {total}. Senin bütçen: {budget}.",
+    ),
+    "over_budget_hint": (
+        "Try fewer days, another date or a closer place, or type \"make it cheaper\" in the box above.",
+        "Gün sayısını azaltmayı, başka tarih veya daha yakın bir yer seçmeyi ya da yukarıdaki kutuya \"daha ucuz yap\" yazmayı dene.",
+    ),
+    "unknown_destination": (
+        "We couldn't find a place called \"{place}\". Check the spelling, or add the country.",
+        "\"{place}\" adında bir yer bulamadık. Yazımını kontrol et ya da ülkesini de ekle.",
+    ),
+    "share_plan": ("Share", "Paylaş"),
+    "share_plan_note": (
+        "Anyone with this link can see the plan, its dates and its budget, but not your name or email, and can't change it. "
+        "Deleting the trip closes the link.",
+        "Bu linki alan herkes planı, tarihleri ve bütçeyi görür. Adını ve e-postanı görmez, planı değiştiremez. "
+        "Geziyi silersen link de kapanır.",
+    ),
+    "shared_note": ("Someone shared this plan with you.", "Bu plan seninle paylaşıldı."),
+    "shared_missing": ("This link doesn't work. The trip may have been deleted.", "Bu link çalışmıyor. Gezi silinmiş olabilir."),
+    "calendar": ("Add to calendar", "Takvime ekle"),
+    "map_open": ("Open in Google Maps", "Google Maps'te aç"),
+    "map_route": ("Open the route in Google Maps", "Rotayı Google Maps'te aç"),
+    "sum_total": ("Total", "Toplam"),
+    "sum_left": ("Left over", "Kalan"),
+    "sum_over": ("Over budget by", "Bütçeyi aşan"),
+    "sum_person": ("Per person", "Kişi başı"),
     "trip_from": ("From {origin}", "{origin} çıkışlı"),
     "duration_value": ("{days} days, {nights} nights", "{days} gün, {nights} gece"),
     "day_trip": ("Day trip", "Günübirlik"),
@@ -147,7 +181,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     "trips_title": ("Trips you've planned", "Planladığın geziler"),
     "trips_text": ("Saved to your account, on any device.", "Hesabına kayıtlı, her cihazdan görebilirsin."),
     "trips_empty": ("You haven't planned a trip yet.", "Henüz gezi planlamadın."),
-    "trips_failed": ("Could not load your trips: {error}", "Gezilerin yüklenemedi: {error}"),
+    "trips_failed": ("Could not load your trips.", "Gezilerin yüklenemedi."),
     "trip_line": (
         "From {origin} · {days} days · {travelers} · {budget} · {style}",
         "{origin} çıkışlı · {days} gün · {travelers} · {budget} · {style}",
@@ -157,7 +191,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     "trip_delete_ask": ("Delete the {place} trip? This can't be undone.", "{place} gezisi silinsin mi? Geri alınamaz."),
     "trip_delete_confirm": ("Yes, delete", "Evet, sil"),
     "trip_deleted": ("Trip deleted", "Gezi silindi"),
-    "trip_delete_failed": ("Could not delete the trip: {error}", "Gezi silinemedi: {error}"),
+    "trip_delete_failed": ("Could not delete the trip.", "Gezi silinemedi."),
     # Destinations
     "dest_title": ("Destinations", "Yerler"),
     "dest_text": (
@@ -165,7 +199,7 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Burada gezi planlanan yerler. Paylaşımları görmek ya da eklemek için birini seç.",
     ),
     "dest_empty": ("No destinations yet. Plan a trip to add the first one.", "Henüz yer yok. İlkini eklemek için gezi planla."),
-    "dest_failed": ("Could not load destinations: {error}", "Yerler yüklenemedi: {error}"),
+    "dest_failed": ("Could not load destinations.", "Yerler yüklenemedi."),
     "dest_count": ("{count} planned", "{count} plan"),
     "dest_back": ("← All destinations", "← Tüm yerler"),
     "journal_text": (
@@ -174,7 +208,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     ),
     "journal_section": ("Posts", "Paylaşımlar"),
     "journal_empty": ("No posts yet for this destination.", "Bu yer için henüz paylaşım yok."),
-    "journal_failed": ("Could not load posts: {error}", "Paylaşımlar yüklenemedi: {error}"),
+    "journal_failed": ("Could not load posts.", "Paylaşımlar yüklenemedi."),
     "journal_badge": ("· ✓ planned this trip", "· ✓ bu geziyi planladı"),
     "share_title": ("Share something about this trip", "Bu geziyle ilgili bir şey paylaş"),
     "share_text": (
@@ -187,7 +221,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     "share_empty": ("Add a photo, some text, or both before sharing.", "Paylaşmadan önce fotoğraf ya da yazı ekle."),
     "share_large": ("That photo is too large. Keep it under 5 MB.", "Fotoğraf çok büyük, 5 MB'ın altında olmalı."),
     "share_done": ("Shared", "Paylaşıldı"),
-    "share_failed": ("Could not share: {error}", "Paylaşılamadı: {error}"),
+    "share_failed": ("Could not share.", "Paylaşılamadı."),
     "share_locked": (
         "Plan a trip to {place} with this app to post here.",
         "Burada paylaşım yapmak için bu uygulamayla {place} gezisi planla.",

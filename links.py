@@ -25,3 +25,14 @@ def booking_hotels_link(destination: str, check_in: datetime.date, check_out: da
         "no_rooms": str(math.ceil(travelers / 2)),
     }
     return "https://www.booking.com/searchresults.html?" + urlencode(params)
+
+
+def map_link(places: list[str], city: str) -> str:
+    """Google Maps with one place, or with a route through several in order."""
+    stops = [f"{place}, {city}" for place in places]
+    if len(stops) == 1:
+        return "https://www.google.com/maps/search/?" + urlencode({"api": 1, "query": stops[0]})
+    params = {"api": 1, "origin": stops[0], "destination": stops[-1]}
+    if stops[1:-1]:
+        params["waypoints"] = "|".join(stops[1:-1])
+    return "https://www.google.com/maps/dir/?" + urlencode(params)

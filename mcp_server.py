@@ -24,32 +24,58 @@ MAX_KM_FROM_REGION = 1500
 
 @mcp.tool()
 def calculate_travel_budget(
-    accommodation: float,
-    food: float,
-    transport: float,
-    attractions: float,
-    other: float,
+    return_ticket_per_person: float,
+    local_transport_per_person_per_day: float,
+    room_per_night: float,
+    food_per_person_per_day: float,
+    attractions_per_person: float,
+    other_total: float,
+    travelers: int,
+    days: int,
     total_budget: float,
+    prices_currency: str,
+    budget_currency: str,
 ) -> dict:
-    """Calculate a trip's estimated total cost and remaining budget in the user's currency."""
-    costs = {
-        "accommodation": accommodation,
-        "food": food,
-        "transport": transport,
-        "attractions": attractions,
-        "other": other,
-    }
-    if any(value < 0 for value in costs.values()) or total_budget < 0:
+    """Add up what a trip really costs, in the user's currency, and compare it
+    with their budget. Pass honest unit prices for this route and season; do
+    NOT lower them to make the total fit. `return_ticket_per_person` is the
+    round trip from the origin city to the destination (0 only if they are the
+    same city), `room_per_night` is one double room, and the nights and rooms
+    are worked out here. `prices_currency` is the currency the unit prices above
+    are written in; it has to be the budget's, also on trips inside one country."""
+    if prices_currency.strip().upper() != budget_currency.strip().upper():
+        return {"error": f"Convert every price from {prices_currency} to {budget_currency} and call this again."}
+    prices = (return_ticket_per_person, local_transport_per_person_per_day, room_per_night,
+              food_per_person_per_day, attractions_per_person, other_total, total_budget)
+    if any(value < 0 for value in prices):
         return {"error": "Budget and costs must be non-negative."}
-    estimated_total = round(sum(costs.values()), 2)
-    remaining = round(total_budget - estimated_total, 2)
-    return {
+    if travelers < 1 or days < 1:
+        return {"error": "travelers and days must be at least 1."}
+    rooms = math.ceil(travelers / 2)
+    costs = {
+        "transport": round(travelers * (return_ticket_per_person + local_transport_per_person_per_day * days)),
+        "accommodation": round(rooms * (days - 1) * room_per_night),
+        "food": round(travelers * days * food_per_person_per_day),
+        "attractions": round(travelers * attractions_per_person),
+        "other": round(other_total),
+    }
+    total = sum(costs.values())
+    remaining = round(total_budget - total)
+    result = {
+        "currency": budget_currency.strip().upper(),
         "breakdown": costs,
-        "estimated_total": estimated_total,
+        "estimated_total": total,
+        "per_person": round(total / travelers),
         "total_budget": total_budget,
         "remaining_budget": remaining,
         "within_budget": remaining >= 0,
     }
+    if remaining < 0:
+        result["what_to_do"] = (
+            f"The trip costs about {-remaining} more than the budget. Keep these numbers in the table and tell the "
+            "traveler plainly in the overview, with one realistic way to lower the cost."
+        )
+    return result
 
 
 @mcp.tool()

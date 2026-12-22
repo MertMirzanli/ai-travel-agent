@@ -110,3 +110,10 @@ def update_trip_plan(user_id: str, trip_id: str, plan: str, places: list[dict] |
 
 def delete_trip(user_id: str, trip_id: str) -> None:
     _get_client().table("trips").delete().eq("id", trip_id).eq("user_id", user_id).execute()
+
+
+def get_trip(trip_id: str) -> dict | None:
+    """One trip for its share link, without the account it belongs to. The
+    caller must have checked the link's signature."""
+    rows = _get_client().table("trips").select("*").eq("id", trip_id).execute().data
+    return {key: value for key, value in rows[0].items() if key != "user_id"} if rows else None

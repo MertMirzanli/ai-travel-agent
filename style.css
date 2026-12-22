@@ -16,6 +16,10 @@
 
 .stApp .stMarkdown [data-testid="stMarkdownContainer"] { margin-bottom: 0; }
 
+/* Streamlit's own "Fork" and GitHub buttons, which cover our sign-in button on the live site. */
+[data-testid="stToolbarActions"] { display: none; }
+[data-testid="stLayoutWrapper"]:has(> .st-key-effects), .st-key-effects { position: absolute; height: 0; overflow: hidden; }
+
 /* Full-width bands */
 .st-key-hero, .st-key-plan_hero, .steps, .foot { width: calc(100% + 2 * var(--pad)) !important; max-width: none !important; margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad); box-sizing: border-box; }
 
@@ -117,6 +121,13 @@
 
 [data-testid="stAlertContainer"] [data-testid="stMarkdownContainer"], [data-testid="stAlertContainer"] p { margin: 0; }
 .st-key-hero [data-testid="stAlertContainer"], .st-key-plan_hero [data-testid="stAlertContainer"] { background: #fff; }
+
+.st-key-keep { background: var(--tint); border-radius: 8px; padding: .8rem 1rem; gap: .8rem 1.5rem; }
+.stApp .st-key-keep p { margin: 0; }
+.overrun { background: #FBEDE7; color: #6E2208; border-radius: 8px; padding: .9rem 1rem; }
+.stApp .stMarkdown .overrun p { margin: .3rem 0 0; }
+.sums .over { color: var(--brick); }
+.stApp .stMarkdown .route { margin: .9rem 0 0; font-weight: 600; font-size: .95rem; }
 
 /* Agent trace */
 .trace-step { padding: .8rem 0; border-top: 1px solid var(--line); }
