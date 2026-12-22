@@ -19,6 +19,10 @@ import mcp_server
 from mcp_server import calculate_travel_budget, get_climate_normals
 import memory_store
 import destination_tips
+import agent
+from links import booking_hotels_link, google_flights_link
+from pdf_export import plan_to_pdf
+from plan_view import localize_plan, return_date, split_plan
 
 
 class _FakeResult:
@@ -37,6 +41,8 @@ class _FakeTable:
         self._name = name
         self._filters: list[tuple] = []
         self._pending_insert = None
+        self._pending_update = None
+        self._pending_delete = False
 
     def select(self, *_args, **_kwargs):
         return self
@@ -57,10 +63,19 @@ class _FakeTable:
         self._pending_insert = dict(row)
         return self
 
+    def update(self, changes):
+        self._pending_update = dict(changes)
+        return self
+
+    def delete(self):
+        self._pending_delete = True
+        return self
+
     def execute(self):
         if self._pending_insert is not None:
             row = self._pending_insert
             row.setdefault("created_at", "2026-12-20")
+            row.setdefault("id", f"id-{len(self._rows) + 1}")
             self._rows.append(row)
             return _FakeResult([row])
 
@@ -75,6 +90,11 @@ class _FakeTable:
             elif kind == "order":
                 (col,) = args
                 rows = sorted(rows, key=lambda r: r.get(col) or "")
+        if self._pending_update is not None:
+            for row in rows:
+                row.update(self._pending_update)
+        if self._pending_delete:
+            self._rows[:] = [r for r in self._rows if not any(r is hit for hit in rows)]
         return _FakeResult(rows)
 
 
@@ -262,6 +282,143 @@ def test_destination_tips_gate_by_planned_trip(fake_supabase):
     assert len(entries) == 1
     assert entries[0]["verified"] is True
     assert entries[0]["text"] == "Try the custard tarts."
+
+
+def _save(user_id="user-1", destination="Lisbon, Portugal", **extra):
+    return memory_store.remember_trip(
+        user_id, destination=destination, origin="Istanbul, Turkey", days=2, budget=600,
+        currency="EUR", interests=[], travel_style="Budget", plan="old plan", **extra,
+    )
+
+
+def test_update_and_delete_only_touch_the_owners_trip(fake_supabase):
+    trip_id = _save(places=[{"day": 1, "name": "Belem Tower", "lat": 38.69, "lon": -9.21}])
+
+    memory_store.update_trip_plan("someone-else", trip_id, "stolen")
+    memory_store.delete_trip("someone-else", trip_id)
+    assert memory_store.recall_all_trips("user-1")[0]["plan"] == "old plan"
+
+    memory_store.update_trip_plan("user-1", trip_id, "new plan")
+    row = memory_store.recall_all_trips("user-1")[0]
+    assert row["plan"] == "new plan"
+    assert row["places"][0]["name"] == "Belem Tower"
+
+    other_id = _save(destination="Tokyo, Japan")
+    memory_store.delete_trip("user-1", trip_id)
+    assert [t["id"] for t in memory_store.recall_all_trips("user-1")] == [other_id]
+
+
+PLAN = """# Lisbon in 2 Days
+
+A short overview.
+
+---
+
+### Day-by-Day Itinerary
+
+## Day 1: Old Town
+- **Morning:** Castle
+
+## **Day 2 - Belem**
+* Tower
+
+## Estimated Budget
+| Category | Cost |
+|---|---|
+| Food | 100 EUR |
+
+## Practical Travel Tips
+### Weather
+Day 1 may be rainy.
+"""
+
+
+def test_split_plan_separates_overview_days_and_extras():
+    parts = split_plan(PLAN)
+    assert parts.overview == "# Lisbon in 2 Days\n\nA short overview."
+    assert [(n, title) for n, title, _ in parts.days] == [(1, "Old Town"), (2, "Belem")]
+    assert parts.days[0][2] == "- **Morning:** Castle"
+    assert parts.extras.startswith("## Estimated Budget")
+    assert "Day 1 may be rainy." in parts.extras
+
+
+def test_split_plan_keeps_text_it_cannot_split():
+    assert split_plan("Just some text").overview == "Just some text"
+    assert split_plan("Just some text").days == []
+
+
+def test_localize_plan_translates_day_headings_only():
+    localized = localize_plan(PLAN, "tr")
+    assert "## 1. Gün: Old Town" in localized
+    assert "Day 1 may be rainy." in localized
+
+
+def test_plan_to_pdf_handles_turkish_tables_and_emoji():
+    pdf = plan_to_pdf("# İstanbul 🧭\n\nŞiş, çay, ığdır\n\n| Kalem | Tutar |\n|---|---|\n| **Yemek** | 100 € |\n| Eksik |\n")
+    assert pdf.startswith(b"%PDF")
+
+
+def test_trip_length_and_links_agree_on_nights():
+    start = date(2027, 4, 10)
+    end = return_date(start, 5)
+    assert (end - start).days == 4
+    hotels = booking_hotels_link("Tokyo, Japan", start, end, travelers=3)
+    assert "checkin=2027-04-10" in hotels and "checkout=2027-04-14" in hotels
+    assert "group_adults=3" in hotels and "no_rooms=2" in hotels
+    assert "3%20adults" in google_flights_link("Istanbul", "Tokyo", start, end, travelers=3)
+
+
+def test_locate_places_drops_results_far_from_the_destination(monkeypatch):
+    def fake_get(url, params=None, timeout=None, headers=None):
+        if url == mcp_server.WIKIPEDIA_API:
+            return _FakeHttpResponse({"query": {
+                "normalized": [{"from": "near museum", "to": "Near museum"}],
+                "redirects": [{"from": "Near museum", "to": "Near Museum"}],
+                "pages": [
+                    {"title": "Near Museum", "coordinates": [{"lat": 10.01, "lon": 20.01}]},
+                    {"title": "Far Museum", "coordinates": [{"lat": 50.0, "lon": 100.0}]},
+                    {"title": "Nothing", "missing": True},
+                ],
+            }})
+        return _fake_weather_get(url, params, timeout)
+
+    monkeypatch.setattr(mcp_server.requests, "get", fake_get)
+    result = mcp_server.locate_places("Testville", ["near museum", "Far Museum", "Nothing"], [1, 1, 2])
+    assert result["found"] == [{"day": 1, "name": "near museum", "lat": 10.01, "lon": 20.01}]
+    assert result["not_found"] == ["Far Museum", "Nothing"]
+    assert "error" in mcp_server.locate_places("Testville", ["Near Museum"], [])
+
+
+def _fake_turn(plan):
+    async def run(thread_id, model, messages, on_event=None):
+        run.messages = messages
+        return {"messages": [*messages, agent.AIMessage(content=plan)], "steps": []}
+    return run
+
+
+def test_refining_a_saved_trip_rebuilds_the_conversation_and_saves(fake_supabase, monkeypatch):
+    monkeypatch.setenv("GOOGLE_API_KEY", "test")
+    trip = {**fake_supabase.table("trips").insert({
+        "user_id": "user-1", "destination": "Lisbon", "origin": "Istanbul", "days": 5, "budget": 600,
+        "currency": "EUR", "interests": [], "travel_style": "Budget", "plan": "old plan",
+    }).execute().data[0], "travelers": 2, "start_date": None}
+    turn = _fake_turn(PLAN)
+    monkeypatch.setattr(agent, "_run_agent_turn", turn)
+
+    result = agent.refine_travel_plan("new-thread", "Make it shorter", trip, user_id="user-1")
+
+    assert result.saved is True
+    assert [type(m).__name__ for m in turn.messages] == ["SystemMessage", "HumanMessage", "AIMessage", "HumanMessage"]
+    row = memory_store.recall_all_trips("user-1")[0]
+    assert (row["plan"], row["days"]) == (PLAN, 2)
+
+
+def test_planning_without_an_account_stores_nothing(fake_supabase, monkeypatch):
+    monkeypatch.setenv("GOOGLE_API_KEY", "test")
+    monkeypatch.setattr(agent, "_run_agent_turn", _fake_turn(PLAN))
+    result = agent.generate_travel_plan("Lisbon", 2, 600, [], "Budget", origin="Istanbul")
+    assert (result.plan, result.saved) == (PLAN, False)
+    assert fake_supabase.table("trips").select("*").execute().data == []
 
 
 @pytest.mark.skipif(not os.getenv("GOOGLE_API_KEY"), reason="requires a real GOOGLE_API_KEY")
