@@ -64,13 +64,22 @@ rather than inventing numbers.
 You also have a locate_places tool that finds real map coordinates. Call it
 once, together with calculate_travel_budget, with up to 2 main sights per day
 from the itinerary you are about to write. Then include those same sights on
-those same days. Never write coordinates in the plan.
+those same days. The tool needs English names, but the plan itself should call
+every sight by its usual name in the plan's language (e.g. "Akropolis" in
+Turkish, not "Acropolis of Athens"). Never write coordinates in the plan.
 
 Structure the Markdown exactly like this, because the app splits it into tabs:
 - "# " title, then a short overview
 - one "## Day N: short title" heading per day. Keep the English word "Day" in
   this heading even when the plan is in another language.
-- "## " heading for the budget, then "## " heading for practical travel tips
+- under each day exactly three bullets and nothing else, for the morning, the
+  afternoon and the evening. Start each with that part of the day in bold, in the
+  plan's language, e.g. "- **Morning:** ..." (in Turkish: Sabah, Öğleden sonra,
+  Akşam). One or two sentences per bullet.
+- "## " heading for the budget, with a two-column table: one row per category
+  with its amount as a whole number and currency, then the total and the remaining amount in bold
+- "## " heading for practical travel tips: 3 to 5 bullets, each starting with a
+  bold keyword, two sentences at most
 Do not add a separate heading above the days.
 """
 
@@ -135,7 +144,7 @@ def _extract_text(content) -> str:
                 parts.append(block)
             elif isinstance(block, dict) and block.get("type") == "text":
                 parts.append(block.get("text", ""))
-        return "\n".join(parts)
+        return "".join(parts)  # Gemini may split one answer mid-sentence
     return str(content)
 
 

@@ -11,9 +11,14 @@ GEOCODING_API = "https://geocoding-api.open-meteo.com/v1/search"
 ARCHIVE_WEATHER_API = "https://archive-api.open-meteo.com/v1/archive"
 CLIMATE_YEARS_BACK = 3
 WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php"
+# Wikipedia allows 200 requests a minute instead of 10 when the client says where it can be reached.
+WIKIPEDIA_HEADERS = {
+    "User-Agent": "AITravelAgent/1.0 (https://ai-travel-agent-uvzappfqwuehunrwwa6mtma.streamlit.app/) python-requests"
+}
 MAX_PLACES = 60
 WIKIPEDIA_BATCH = 50
 MAX_KM_FROM_CITY = 150
+SMALL_PLACE = 50_000  # inhabitants
 MAX_KM_FROM_REGION = 1500
 
 
@@ -83,34 +88,47 @@ def get_exchange_rate(amount: float, from_currency: str, to_currency: str) -> di
 
 
 def _geocode(destination: str) -> dict | None:
-    """Best-effort geocoding: tries the full destination string first, then
-    falls back to the part before the first comma (e.g. "Porto, Portugal"
-    -> "Porto") since the free geocoder matches city/place names better than
-    full "City, Country" strings."""
-    candidates = [destination]
-    if "," in destination:
-        candidates.append(destination.split(",")[0].strip())
+    """Finds "City" or "City, Country" on the map.
 
-    for name in candidates:
-        if not name:
-            continue
-        response = requests.get(
-            GEOCODING_API,
-            params={"name": name, "count": 1, "language": "en", "format": "json"},
-            timeout=5,
-        )
-        response.raise_for_status()
-        results = response.json().get("results") or []
-        if results:
-            return results[0]
-    return None
+    The geocoder's first result is not always the right one. "Bāli", a suburb
+    in India, ranks above "Bali", and "Valencia" is in Spain unless the traveler
+    wrote "Valencia, Venezuela". Regions it does not know come back as some
+    village of that name ("Cappadocia" is one in Italy), so Wikipedia is asked
+    about those."""
+    city, _, region = (part.strip() for part in destination.partition(","))
+    region = region.split(",")[-1].strip().casefold()
+    if not city:
+        return None
+    response = requests.get(
+        GEOCODING_API,
+        params={"name": city, "count": 10, "language": "en", "format": "json"},
+        timeout=5,
+    )
+    response.raise_for_status()
+    results = response.json().get("results") or []
+    matches = [r for r in results if r["name"].casefold() == city.casefold()] or results
+    in_region = [r for r in matches if region and region in f"{r.get('country')} {r.get('admin1')}".casefold()]
+    if in_region:
+        return in_region[0]
+    place = matches[0] if matches else None
+
+    is_village = place and str(place.get("feature_code", "PPL")).startswith("PPL") and (place.get("population") or 0) < SMALL_PLACE
+    if is_village or not place:
+        try:
+            spot = _wikipedia_coordinates([city.replace("|", " ")]).get(city)
+        except (requests.RequestException, KeyError, ValueError):
+            spot = None
+        if spot and (not place or _distance_km(place["latitude"], place["longitude"], *spot) > MAX_KM_FROM_CITY):
+            return {"name": city, "latitude": spot[0], "longitude": spot[1], "feature_code": "RGN"}
+    return place
 
 
 @mcp.tool()
 def get_climate_normals(destination: str, month: int) -> dict:
     """Look up REAL historical weather for a destination in a given calendar
     month (1=January .. 12=December), averaged over the last few complete
-    years. Pass the month number of the traveler's departure date. This is a
+    years. Pass the destination's English name (e.g. "Athens", not "Atina") and
+    the month number of the traveler's departure date. This is a
     historical average, not a forecast for their specific trip — always
     present it that way ("typically", "on average"), never as a guaranteed
     prediction for their exact dates."""
@@ -193,7 +211,7 @@ def _wikipedia_coordinates(titles: list[str]) -> dict[str, tuple[float, float]]:
             "action": "query", "format": "json", "formatversion": 2, "redirects": 1,
             "prop": "coordinates", "colimit": "max", "titles": "|".join(titles),
         },
-        headers={"User-Agent": "travel-planner-demo/1.0"},
+        headers=WIKIPEDIA_HEADERS,
         timeout=8,
     )
     response.raise_for_status()
@@ -218,7 +236,8 @@ def locate_places(destination: str, places: list[str], days: list[int]) -> dict:
     app can draw them on a map. Each entry in `places` must be the exact title
     of the sight's English Wikipedia article (e.g. "Tokyo National Museum",
     "Belém Tower"); skip sights that have none. `days` holds the day number of
-    each place, in the same order. Pass at most 2 places per day, 60 in total."""
+    each place, in the same order, and `destination` is the English name (e.g.
+    "Athens", not "Atina"). Pass at most 2 places per day, 60 in total."""
     if not places or len(places) != len(days):
         return {"error": "places and days must be non-empty lists of the same length."}
     wanted = [(name.replace("|", " ").strip(), day) for name, day in zip(places, days)][:MAX_PLACES]

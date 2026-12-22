@@ -27,12 +27,17 @@ product backlog behind every feature.
   main sights from Wikipedia, so the plan can be shown on a map.
 - Flight and hotel search links (Google Flights, Booking.com), pre-filled
   with the trip's origin, destination, dates and number of travelers.
-- The itinerary is shown in one tab per day, and can be downloaded as a PDF.
+- Each day is shown as a card with a photo and a morning / afternoon / evening
+  split, next to a map, the budget as bars and the usual weather. The plan can
+  be downloaded as a PDF.
+- Photos of cities and sights come from Wikipedia, with author and license
+  credited at the bottom of the page.
+- A real example plan (5 days in Tokyo) that visitors can open without
+  creating one.
 - Interface and plans in English or Turkish.
 - Live progress: each model and tool call is listed on screen as it starts.
 - Planning without an account: visitors can create a few plans before
   signing in. Those plans are not saved.
-- A themed, modern Streamlit UI.
 - An observable agent: an in-app "what did the agent actually do" panel
   shows every reasoning/tool step with timing, instead of a black box.
 - Long-term memory across sessions: the agent recalls trips it planned for
@@ -153,8 +158,8 @@ Cloud OAuth client configuration this requires.
 5. Copy `.env.example` to `.env` and add your own Gemini API key (Google AI
    Studio). Do not publish `.env`. Optionally also add a free
    [LangSmith](https://smith.langchain.com) API key to enable tracing.
-6. Set up Google sign-in (required — the app gates trip planning behind
-   `st.login()`):
+6. Set up Google sign-in (needed for saving trips; planning works without
+   it):
    1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials),
       create a project, then go to **Google Auth Platform** and configure
       the OAuth consent screen (External, any app name, your own email as
@@ -209,7 +214,12 @@ Cloud OAuth client configuration this requires.
   photos to the `destination-photos` Supabase Storage bucket.
 - `mcp_server.py`: the MCP server exposing `calculate_travel_budget`,
   `get_exchange_rate`, `get_climate_normals` and `locate_places`.
-- `plan_view.py`: splits the plan's Markdown into overview, days and extras.
+- `plan_view.py`: splits the plan's Markdown into overview, days, parts of the
+  day and budget rows.
+- `photos.py`: finds city and sight photos and their credits on Wikipedia.
+- `style.css`: the look of every page.
+- `static/`: photos and credits (`CREDITS.md`) for the home page.
+- `sample_trip.json`: the example Tokyo plan in English and Turkish.
 - `pdf_export.py`: turns a plan into a PDF, using the fonts in `fonts/`.
 - `i18n.py`: every interface text in English and Turkish.
 - `migrations/`: SQL to run in Supabase when the schema changes.
@@ -217,7 +227,7 @@ Cloud OAuth client configuration this requires.
   URLs from the trip's cities and dates.
 - `requirements.txt`: Python dependencies.
 - `.env.example`: API configuration template (no real secrets).
-- `.streamlit/config.toml`: the app's color theme.
+- `.streamlit/config.toml`: theme colors, fonts and static file serving.
 - `.streamlit/secrets.toml.example`: template for the Google OAuth
   credentials `st.login()` needs (copy to `secrets.toml`, never commit it).
 - `USER_STORIES.md`: the product backlog (user stories, acceptance
@@ -254,6 +264,7 @@ sites.
   session's conversation fresh, though past trips themselves are unaffected.
 - `locate_places` sends the names of the sights to Wikipedia's public API in
   one request. Sights without a Wikipedia location are left off the map.
+  `photos.py` sends destination and sight names there too, to find photos.
 - The `trips` table stores each traveler's email in plain text as the
   row's `user_id` — acceptable for this project's scope, but it is real
   personal data, not encrypted at rest.

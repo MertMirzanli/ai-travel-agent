@@ -1,142 +1,44 @@
 import datetime
 import html
+import json
 import os
+import re
 import uuid
+from pathlib import Path
 
 import pydeck as pdk
+import requests
 import streamlit as st
 
 from agent import generate_travel_plan, refine_travel_plan
 from destination_tips import MAX_PHOTO_BYTES, add_entry, get_entries, save_photo
-from i18n import format_date, option_label, translate
+from i18n import format_date, format_day, format_range, in_month, option_label, translate
 from links import booking_hotels_link, google_flights_link
+from mcp_server import get_climate_normals
 from memory_store import all_known_destinations, delete_trip, has_planned_trip, recall_all_trips
 from pdf_export import plan_to_pdf
-from plan_view import day_label, localize_plan, return_date, split_plan
-
-st.set_page_config(page_title="AI Travel Planning Agent", page_icon="✈️", layout="wide")
-
-st.markdown(
-"""
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,600;0,9..144,700;1,9..144,600&family=Work+Sans:wght@400;500;600;700&family=Caveat:wght@500;600;700&display=swap" rel="stylesheet">
-<style>
-:root {
-  --ink: #3A2E25;
-  --ink-soft: #7C6B5B;
-  --paper: #FBF5E9;
-  --paper-warm: #F1E3C8;
-  --paper-card: #FFFDF7;
-  --accent: #C2410C;
-  --accent-soft: rgba(194,65,12,.14);
-  --sage: #5B7553;
-  --sage-soft: rgba(91,117,83,.16);
-  --line: rgba(58,46,37,.16);
-  --shadow: rgba(58,46,37,.28);
-}
-.block-container { padding-top: 4.4rem; max-width: 1040px; margin-left: auto; margin-right: auto; }
-html, body, [class*="css"] { font-family: 'Work Sans', sans-serif; }
-h1, h2, h3 { font-family: 'Fraunces', Georgia, serif; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); }
-hr { border-top: 2px dashed var(--line) !important; margin: 1.6rem 0 !important; }
-table { border-radius: 10px; overflow: hidden; box-shadow: 0 10px 24px -12px var(--shadow); }
-thead tr th { background-color: var(--ink) !important; color: var(--paper) !important; }
-tbody tr:nth-child(even) { background-color: var(--paper-warm); }
-.eyebrow { font-weight: 700; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); display:flex; align-items:center; gap:6px; }
-.eyebrow::before { content:'✦'; font-size:0.7rem; }
-.brand { display:flex; align-items:center; height:100%; gap:0.45rem; padding-left:0.2rem; }
-.brand .mark { font-size:1.5rem; display:inline-block; transform: rotate(-10deg); }
-.brand .word { font-family:'Caveat', cursive; font-weight:700; font-size:1.5rem; color:var(--ink); line-height:1; white-space:nowrap; }
-.hero-grid { display:flex; gap:2.5rem; align-items:center; padding: 1.5rem 0 1rem 0; flex-wrap: wrap; }
-.hero-text { flex: 1.1; min-width: 300px; }
-.hero-text h1 { font-size: 2.7rem; margin: 0.5rem 0 1rem 0; line-height: 1.12; }
-.hero-text h1 em { font-style: normal; font-family:'Caveat', cursive; font-weight:700; color: var(--accent); }
-.hero-text p.lede { font-size: 1.08rem; color: var(--ink-soft); max-width: 46ch; }
-.hero-meta { display:flex; gap: 1.8rem; margin-top: 1.6rem; flex-wrap: wrap; }
-.hero-meta div { font-size: 0.82rem; color: var(--ink-soft); }
-.hero-meta strong { display:block; font-family: 'Fraunces', serif; font-size: 1.4rem; color:var(--ink); font-weight: 600; }
-.preview-card { position:relative; flex: 0.9; min-width: 280px; background:var(--paper-card); border:1px solid var(--line); border-radius: 16px; padding: 1.3rem 1.3rem 1.1rem 1.3rem; box-shadow: 0 30px 60px -28px var(--shadow); transform: rotate(1deg); }
-.preview-card::before { content:''; position:absolute; top:-13px; left:34px; width:64px; height:24px; background: rgba(194,65,12,.22); border:1px solid rgba(194,65,12,.3); transform: rotate(-4deg); border-radius:2px; }
-.preview-top { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom: 0.8rem; }
-.preview-top .dest { font-family:'Fraunces',serif; font-size:1.2rem; font-weight:600; color:var(--ink); }
-.preview-top .route { font-size:0.78rem; color:var(--ink-soft); margin-top:2px; }
-.good-pill { background: var(--sage-soft); color:var(--sage); border-radius:999px; padding:4px 11px; font-size:0.72rem; font-weight:600; white-space:nowrap; }
-.mini-budget { width:100%; border-collapse:collapse; font-size:0.82rem; }
-.mini-budget td { padding: 6px 2px; border-bottom:1px solid var(--line); color:var(--ink-soft); }
-.mini-budget td:last-child { text-align:right; }
-.mini-budget tr.total td { font-weight:700; color:var(--ink); border-bottom:none; }
-.mini-chip-row { display:flex; gap:8px; margin-top:0.9rem; }
-.mini-chip { flex:1; text-align:center; border:1px solid var(--line); border-radius:10px; padding:7px; font-size:0.78rem; font-weight:600; color:var(--ink); }
-.steps-row { display:flex; gap:1.2rem; margin-top:0.5rem; flex-wrap: wrap; }
-.step-card { flex:1; min-width:220px; background:var(--paper-card); border:1px solid var(--line); border-radius:16px; padding:1.3rem 1.2rem; box-shadow: 0 16px 32px -22px var(--shadow); }
-.step-card .num { width:32px; height:32px; border-radius:50%; background:var(--paper-warm); display:flex; align-items:center; justify-content:center; font-family:'Caveat',cursive; font-weight:700; font-size:1.3rem; color:var(--accent); margin-bottom:0.8rem; transform: rotate(-6deg); }
-.step-card h3 { font-size:1.02rem; margin:0; }
-.step-card p { color:var(--ink-soft); font-size:0.88rem; margin-top:0.4rem; }
-.page-head h1 { font-size: 2.1rem; margin: 0.4rem 0 0.5rem 0; }
-.page-head p.lede { color:var(--ink-soft); font-size:1.02rem; max-width:60ch; margin:0; }
-.section-label { font-weight:700; font-size:0.74rem; letter-spacing:0.08em; text-transform:uppercase; color:var(--accent); margin: 0.2rem 0 0.7rem 0; }
-.trip-summary { display:flex; flex-wrap:wrap; background:var(--paper-card); border:1px solid var(--line); border-radius:16px; overflow:hidden; box-shadow: 0 20px 40px -26px var(--shadow); margin-bottom: 1.6rem; }
-.trip-summary .cell { flex:1; min-width:150px; padding: 1.1rem 1.3rem; border-right:1px solid var(--line); }
-.trip-summary .cell:last-child { border-right:none; }
-.trip-summary .cell .k { font-size:0.7rem; text-transform:uppercase; letter-spacing:0.08em; color:var(--ink-soft); font-weight:600; }
-.trip-summary .cell .v { font-family:'Fraunces',serif; font-size:1.12rem; color:var(--ink); font-weight:600; margin-top:3px; }
-.trace-timeline { position:relative; padding-left: 1.6rem; margin-top: 0.4rem; }
-.trace-step { position:relative; padding-bottom: 1.35rem; }
-.trace-step:last-child { padding-bottom: 0; }
-.trace-step::before { content:''; position:absolute; left:-1.35rem; top:0.3rem; width:9px; height:9px; border-radius:50%; background:var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.trace-step::after { content:''; position:absolute; left:-1.11rem; top:1rem; bottom:-0.25rem; width:1px; background:var(--line); }
-.trace-step:last-child::after { display:none; }
-.trace-head { display:flex; align-items:center; gap:0.6rem; flex-wrap:wrap; }
-.trace-kind { font-size:0.62rem; text-transform:uppercase; letter-spacing:0.07em; font-weight:700; padding:2px 8px; border-radius:999px; }
-.trace-kind.agent { background: var(--sage-soft); color:var(--sage); }
-.trace-kind.tool { background: var(--accent-soft); color:var(--accent); }
-.trace-title { font-weight:600; color:var(--ink); font-size:0.92rem; }
-.trace-time { font-family: 'SFMono-Regular', Consolas, monospace; font-size:0.72rem; color:var(--ink-soft); background:var(--paper-warm); padding:1px 8px; border-radius:6px; margin-left:auto; }
-.trace-detail { color:var(--ink-soft); font-size:0.8rem; margin-top:0.3rem; font-family: 'SFMono-Regular', Consolas, monospace; line-height:1.5; word-break: break-word; }
-.trip-card-head { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:0.4rem; }
-.trip-card-head .dest { font-family:'Fraunces',serif; font-weight:600; font-size:1.08rem; color:var(--ink); }
-.trip-card-head .date { font-size:0.76rem; color:var(--ink-soft); }
-.dest-board { background-image: radial-gradient(var(--line) 1px, transparent 1px); background-size: 14px 14px; background-color: var(--paper-warm); border-radius: 22px; padding: 1.8rem 1.6rem; margin-top: 0.6rem; }
-.dest-grid { display:flex; flex-wrap:wrap; gap: 1.3rem; }
-.dest-card { position:relative; background:var(--paper-card); border-radius:12px; padding: 0.9rem 0.9rem 1.1rem 0.9rem; width: 206px; box-shadow: 0 16px 30px -18px var(--shadow); transform: rotate(-1.4deg); }
-.dest-card::before { content:''; position:absolute; top:-9px; left:50%; margin-left:-24px; width:48px; height:17px; background: rgba(194,65,12,.22); border:1px solid rgba(194,65,12,.3); transform: rotate(-3deg); border-radius:2px; }
-.dest-card:nth-child(3n+2) { transform: rotate(1.3deg); }
-.dest-card:nth-child(3n+2)::before { transform: rotate(3deg); background: var(--sage-soft); border-color: rgba(91,117,83,.3); }
-.dest-card:nth-child(3n) { transform: rotate(-0.6deg); }
-.dest-card .cover { width:100%; aspect-ratio: 4/3; object-fit:cover; border-radius:6px; margin-bottom:0.7rem; background:var(--paper-warm); display:block; }
-.dest-card .name { font-family:'Fraunces',serif; font-weight:600; color:var(--ink); font-size:1.02rem; line-height:1.2; }
-.dest-card .count { font-family:'Caveat', cursive; font-size:1.35rem; color:var(--accent); margin-top:2px; }
-.memory-grid { display:flex; flex-wrap:wrap; gap: 1.4rem; margin: 0.8rem 0 1.2rem 0; align-items:flex-start; }
-.memory-card { background:#fff; padding: 10px 10px 14px 10px; border-radius:4px; box-shadow: 0 14px 26px -16px var(--shadow); width: 228px; }
-.memory-card.rot-l { transform: rotate(-2.6deg); }
-.memory-card.rot-r { transform: rotate(2.1deg); }
-.memory-card.rot-s { transform: rotate(-0.7deg); }
-.memory-card img { width: 100%; height:188px; object-fit:cover; display:block; border-radius:1px; margin-bottom: 10px; }
-.memory-card .text { font-family:'Caveat', cursive; font-size:1.3rem; line-height:1.26; color:var(--ink); margin: 2px 2px 8px 2px; }
-.memory-card .meta { font-family:'Work Sans', sans-serif; font-size:0.66rem; color:var(--ink-soft); text-transform:uppercase; letter-spacing:.05em; display:flex; gap:0.4rem; align-items:center; flex-wrap:wrap; padding: 0 2px; }
-.memory-card .meta .verified { color:var(--sage); font-weight:700; }
-.memory-card.text-only { background:#FFFBF0; border:1px solid rgba(194,65,12,.18); box-shadow: 0 8px 18px -14px var(--shadow); }
-.locked-note { background: rgba(58,46,37,.05); border:1px dashed rgba(58,46,37,.26); border-radius:10px; padding:0.9rem 1.1rem; font-size:0.86rem; color:var(--ink-soft); }
-.pin-card { position:relative; background: var(--sage-soft); border:1px solid rgba(91,117,83,.3); border-radius:14px; padding:0.9rem 1.3rem; margin: 1.6rem 0 0.9rem 0; transform: rotate(-0.4deg); }
-.pin-card::before { content:'📌'; position:absolute; top:-11px; left:22px; font-size:1.2rem; transform: rotate(-12deg); }
-.pin-card h4 { font-family:'Fraunces',serif; font-weight:600; color:var(--ink); margin:0 0 0.2rem 0; font-size:1.1rem; }
-.pin-card p { color:var(--ink-soft); font-size:0.86rem; margin:0; }
-div[data-testid="stForm"] { background: var(--paper-card); border:1.5px dashed rgba(194,65,12,.35); border-radius:16px; padding:1.3rem 1.4rem 0.3rem 1.4rem; }
-</style>
-""",
-    unsafe_allow_html=True,
+from photos import article_photos, city_photos, english_titles
+from plan_view import (
+    Budget, day_label, day_slots, localize_plan, read_budget, return_date, split_plan, split_sections, split_title,
 )
+
+HERE = Path(__file__).parent
+
+st.set_page_config(page_title="AI Travel Planning Agent", page_icon=":material/travel_explore:", layout="wide")
+st.html(HERE / "style.css")
 
 CURRENCIES = ["EUR", "USD", "TRY", "GBP"]
 STYLES = ["Budget", "Balanced", "Luxury"]
 INTERESTS = ["Food", "Culture", "Shopping", "Nature", "History", "Adventure", "Nightlife", "Art"]
-DAY_COLORS = [[194, 65, 12], [91, 117, 83], [58, 46, 37], [176, 125, 43], [124, 72, 110], [46, 104, 122], [150, 60, 60]]
+BAR_COLORS = ["#17392F", "#3F7462", "#B93C14", "#8A978F", "#D9A441"]
+IDEAS = [("tokyo", "Tokyo", "Tokyo"), ("vienna", "Vienna", "Viyana"), ("rome", "Rome", "Roma")]  # file, en, tr
 
 # Planning without an account spends the owner's Gemini quota, so it is capped.
 GUEST_RUNS_PER_SESSION = 3
 GUEST_RUNS_PER_DAY = 40
 
 state = st.session_state
-state.setdefault("page", "home")  # home | plan | trips | destinations
+state.setdefault("page", "home")  # home (the planning form) | plan (the open plan) | trips | destinations
 state.setdefault("lang", "tr" if (st.context.locale or "").lower().startswith("tr") else "en")
 state.setdefault("selected_destination", None)
 state.setdefault("trip", None)  # the open plan, in the same shape as a row of the trips table
@@ -150,11 +52,10 @@ def t(key: str, **values) -> str:
     return translate(state.lang, key, **values)
 
 
-def caps(text: str) -> str:
-    """Upper case for small labels. CSS would turn a Turkish "i" into "I"."""
-    if state.lang == "tr":
-        text = text.replace("i", "İ").replace("ı", "I")
-    return html.escape(text.upper())
+def md(text: str) -> str:
+    """Plan text for use inside our HTML: keeps its Markdown, but no HTML, and
+    keeps "$50 ... $30" from being read as a formula."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace("$", "\\$")
 
 
 def markup(content: str) -> None:
@@ -167,9 +68,17 @@ def go(page: str) -> None:
     st.rerun()
 
 
-def page_head(eyebrow: str, title: str, text: str = "") -> None:
+def page_head(title: str, text: str = "") -> None:
     lede = f'<p class="lede">{html.escape(text)}</p>' if text else ""
-    markup(f'<p class="eyebrow">{caps(eyebrow)}</p><div class="page-head"><h1>{html.escape(title)}</h1>{lede}</div>')
+    markup(f'<div class="page-head"><h1>{html.escape(title)}</h1>{lede}</div>')
+
+
+def travelers_text(count: int) -> str:
+    return t("traveler_one") if count == 1 else t("traveler_count", count=count)
+
+
+def short_name(destination: str) -> str:
+    return destination.split(",")[0].strip() or destination
 
 
 def money(amount: float, currency: str) -> str:
@@ -200,6 +109,63 @@ def pdf_bytes(plan: str, language: str) -> bytes:
     return plan_to_pdf(localize_plan(plan, language))
 
 
+# Photos and weather are extras: when a lookup fails the page is drawn without
+# them and tries again after a minute. Successful lookups are kept for a day.
+@st.cache_data(show_spinner=False, ttl=86400, max_entries=500)
+def _cached_lookup(kind: str, key: tuple) -> dict:
+    if kind == "cities":
+        return city_photos(list(key))
+    if kind == "sights":
+        return article_photos(list(key))
+    destination, month = key
+    city = lookup("cities", (destination,)).get(destination)  # already looked up for the cover photo
+    weather = get_climate_normals(city["name"] if city else english_titles([destination])[destination], month)
+    if "error" in weather:
+        raise ValueError(weather["error"])
+    return weather
+
+
+@st.cache_data(show_spinner=False, ttl=60, max_entries=500)
+def lookup(kind: str, key: tuple) -> dict:
+    try:
+        return _cached_lookup(kind, key) if key else {}
+    except (requests.RequestException, KeyError, ValueError):
+        return {}
+
+
+@st.cache_data(show_spinner=False)
+def sample_trips() -> dict:
+    return json.loads((HERE / "sample_trip.json").read_text(encoding="utf-8"))
+
+
+def open_sample() -> None:
+    state.trip = {
+        **sample_trips()[state.lang], "sample": True, "saved": True, "id": None, "language": state.lang,
+        "destination": "Tokyo, Japonya" if state.lang == "tr" else "Tokyo, Japan",
+        "origin": "İstanbul" if state.lang == "tr" else "Istanbul", "days": 5, "travelers": 1,
+        "budget": 1500, "currency": "EUR", "start_date": datetime.date(2027, 4, 14),
+    }
+    state.agent_steps, state.remembered_trips = [], []
+
+
+def footer(photos: list[dict]) -> None:
+    """Credits for the photos on the page, which their licenses ask for."""
+    credits = {photo["source"]: photo for photo in photos}
+    links = ", ".join(
+        f'<a href="{html.escape(photo["source"])}" target="_blank">{html.escape(photo["author"])}</a>'
+        + (f' ({html.escape(photo["license"])})' if photo["license"] else "")
+        for photo in credits.values()
+    )
+    markup(f'<div class="foot">{t("photo_credits")}: {links}</div>' if links else '<div class="foot"></div>')
+
+
+@st.cache_data(show_spinner=False)
+def bundled_credits() -> list[dict]:
+    rows = [line.strip("| \n").split(" | ") for line in (HERE / "static/CREDITS.md").open(encoding="utf-8")
+            if ".jpg |" in line]
+    return [{"author": author, "license": licence, "source": source} for _, author, licence, source in rows]
+
+
 def run_with_progress(run, error_key: str):
     """Runs the agent and lists each step on screen as it starts. Returns None on failure."""
     model_calls = 0
@@ -208,11 +174,11 @@ def run_with_progress(run, error_key: str):
             nonlocal model_calls
             if kind == "model":
                 model_calls += 1
-                st.write("🧠 " + t("step_first" if model_calls == 1 else "step_next"))
+                st.write(t("step_first" if model_calls == 1 else "step_next"))
             elif kind == "retry":
-                st.write("🔁 " + t("step_retry", detail=detail))
+                st.write(t("step_retry", detail=detail))
             else:
-                st.write("🔧 " + t(f"step_{detail}"))
+                st.write(t(f"step_{detail}"))
 
         try:
             result = run(on_event)
@@ -244,67 +210,89 @@ def open_saved_trip(row: dict) -> None:
 
 
 def navigation() -> None:
-    brand, plan, trips, destinations, language, account = st.columns([2.5, 2, 1.8, 2, 1.7, 1.9])
-    with brand:
-        markup('<div class="brand"><span class="mark">🧭</span><span class="word">Travel Agent</span></div>')
-    if plan.button(t("nav_plan"), use_container_width=True):
-        go("plan")
-    if trips.button(t("nav_trips"), use_container_width=True):
-        go("trips")
-    if destinations.button(t("nav_destinations"), use_container_width=True):
-        go("destinations")
-    if language.button(t("switch_language"), key="switch_language", use_container_width=True):
-        state.lang = "en" if state.lang == "tr" else "tr"
-        st.rerun()
-    with account:
-        if st.user.is_logged_in:
-            with st.popover(f"👤 {st.user.name or t('account')}", use_container_width=True):
-                st.caption(user_id)
-                if st.button(t("sign_out"), use_container_width=True):
-                    st.logout()
-        elif st.button(t("sign_in"), key="nav_sign_in", use_container_width=True):
-            st.login()
+    page = "home" if state.page == "plan" and not (state.trip and state.trip.get("id")) else state.page
+    active = {"home": "nav_plan", "destinations": "nav_destinations"}.get(page, "nav_trips")
+    st.html(f"<style>.st-key-{active} button {{ border-bottom-color: var(--green) !important; }}</style>")
+    with st.container(key="nav", horizontal=True, vertical_alignment="center"):
+        markup('<p class="brand">Travel Agent</p>')
+        with st.container(key="nav_links", horizontal=True):
+            for key, target in (("nav_plan", "home"), ("nav_destinations", "destinations"), ("nav_trips", "trips")):
+                if st.button(t(key), key=key, type="tertiary"):
+                    go(target)
+        with st.container(key="nav_account", horizontal=True, vertical_alignment="center"):
+            if st.button(t("switch_language"), key="switch_language", type="tertiary"):
+                state.lang = "en" if state.lang == "tr" else "tr"
+                if state.trip and state.trip.get("sample"):
+                    open_sample()
+                st.rerun()
+            if st.user.is_logged_in:
+                with st.popover(t("account")):
+                    st.write(st.user.name or "")
+                    st.caption(user_id)
+                    if st.button(t("sign_out"), use_container_width=True):
+                        st.logout()
+            elif st.button(t("sign_in"), key="nav_sign_in"):
+                st.login()
 
 
 def sign_in_wall() -> None:
-    page_head(t("sign_in"), t("wall_title"), t("wall_text"))
+    page_head(t("wall_title"), t("wall_text"))
     if st.button(t("sign_in_google"), type="primary"):
         st.login()
 
 
+def pick_idea(place: str) -> None:
+    state.form_destination = place
+    st.toast(t("idea_picked", place=place))
+
+
 def home_page() -> None:
-    rows = "".join(
-        f"<tr><td>{t(key)}</td><td>€{amount}</td></tr>"
-        for key, amount in [("transport", 220), ("accommodation", 125), ("food", 150), ("attractions_other", 40)]
-    )
-    markup(
-        f'<p class="eyebrow">{caps(t("home_eyebrow"))}</p><div class="hero-grid"><div class="hero-text">'
-        f'<h1>{t("home_title")}</h1><p class="lede">{t("home_text")}</p><div class="hero-meta">'
-        f'<div><strong>5</strong>{t("home_meta_budget")}</div>'
-        f'<div><strong>2</strong>{t("home_meta_sources")}</div>'
-        f'<div><strong>{t("home_meta_time_value")}</strong>{t("home_meta_time")}</div></div></div>'
-        f'<div class="preview-card"><div class="preview-top"><div><div class="dest">{t("sample_place")}</div>'
-        f'<div class="route">{t("sample_route")}</div></div><span class="good-pill">{t("sample_pill")}</span></div>'
-        f'<table class="mini-budget">{rows}<tr class="total"><td>{t("sample_remaining")}</td><td>€65</td></tr></table>'
-        f'<div class="mini-chip-row"><div class="mini-chip">{t("flights")}</div>'
-        f'<div class="mini-chip">{t("hotels")}</div></div></div></div>'
-    )
-    _, center, _ = st.columns([1, 1, 1])
-    if center.button(t("start"), type="primary", use_container_width=True):
-        go("plan")
-    cards = "".join(
-        f'<div class="step-card"><div class="num">{n}</div><h3>{t(f"how_{n}_title")}</h3><p>{t(f"how_{n}_text")}</p></div>'
-        for n in (1, 2, 3)
-    )
-    markup(
-        f'<div style="margin-top:2.8rem;"><p class="eyebrow">{caps(t("how_eyebrow"))}</p>'
-        f'<h2 style="margin:0.4rem 0 1.2rem 0; font-size:1.7rem;">{t("how_title")}</h2></div>'
-        f'<div class="steps-row">{cards}</div>'
-    )
+    with st.container(key="hero"):
+        markup(f'<h1>{t("home_title")}</h1><p class="hero-text">{t("home_text")}</p>')
+        trip_form()
+        if state.trip and not state.trip.get("sample"):
+            if st.button(t("open_plan", place=short_name(state.trip["destination"])), key="back_to_plan", type="tertiary"):
+                go("plan")
+
+    with st.container(key="sample"):
+        text, pictures = st.columns([1, 1.25], gap="large", vertical_alignment="center")
+        with text:
+            markup(f'<h2>{t("sample_title")}</h2><p class="lede">{t("sample_text")}</p>')
+            sections = split_sections(split_plan(sample_trips()[state.lang]["plan"]).extras)
+            budget = next(filter(None, (read_budget(body) for _, body in sections)))
+            markup('<div class="costs">' + "".join(
+                f"<div><span>{html.escape(name)}</span><b>{money(amount, '€')}</b></div>" for name, _, amount in budget.items
+            ) + "</div>")
+            if st.button(t("sample_open"), key="open_sample", type="primary"):
+                open_sample()
+                go("plan")
+        with pictures:
+            markup('<div class="mosaic"><img src="app/static/sensoji.jpg" alt="Senso-ji">'
+                   '<img src="app/static/shibuya.jpg" alt="Shibuya Crossing">'
+                   '<img src="app/static/gyoen.jpg" alt="Shinjuku Gyoen"></div>')
+
+    markup('<div class="steps">' + "".join(
+        f'<div><h3>{t(f"how_{n}_title")}</h3><p>{t(f"how_{n}_text")}</p></div>' for n in (1, 2, 3)
+    ) + "</div>")
+
+    with st.container(key="ideas"):
+        markup(f'<h2>{t("ideas_title")}</h2>')
+        for column, (file, english, turkish) in zip(st.columns(3, gap="medium"), IDEAS):
+            place = turkish if state.lang == "tr" else english
+            with column:
+                markup(f'<img class="cover" src="app/static/{file}.jpg" alt=""><p class="place" style="margin-top:.8rem">{place}</p>')
+                st.button(t("idea_pick", place=place), key=f"idea_{file}", on_click=pick_idea, args=(place,))
+    footer(bundled_credits())
+
+
+def cover(photo_url: str, name: str) -> str:
+    if photo_url:
+        return f'<img class="cover" src="{html.escape(photo_url)}" alt="">'
+    return f'<div class="cover blank">{html.escape(name)}</div>'
 
 
 def trips_page() -> None:
-    page_head(t("trips_eyebrow"), t("trips_title"), t("trips_text"))
+    page_head(t("trips_title"), t("trips_text"))
     try:
         trips = recall_all_trips(user_id)
     except Exception as exc:  # noqa: BLE001 - database or network failure
@@ -312,18 +300,21 @@ def trips_page() -> None:
         return
     if not trips:
         st.info(t("trips_empty"))
+    photos = lookup("cities", tuple(sorted({trip["destination"] for trip in trips})[:50]))
     for trip in trips:
         with st.container(border=True):
+            picture, details = st.columns([1, 2.6], gap="medium", vertical_alignment="center")
+        photo = photos.get(trip["destination"], {})
+        with picture:
+            markup(f'<div class="trip">{cover(photo.get("url", ""), short_name(trip["destination"]))}</div>')
+        with details:
             created = datetime.date.fromisoformat(trip["created_at"][:10])
-            markup(
-                f'<div class="trip-card-head"><span class="dest">{html.escape(trip["destination"])}</span>'
-                f'<span class="date">{format_date(state.lang, created)}</span></div>'
-            )
+            markup(f'<p class="place">{html.escape(trip["destination"])}</p>')
             st.caption(t(
                 "trip_line", origin=trip.get("origin") or "—", days=trip["days"],
-                travelers=trip.get("travelers") or 1, budget=money(trip["budget"], trip["currency"]),
+                travelers=travelers_text(trip.get("travelers") or 1), budget=money(trip["budget"], trip["currency"]),
                 style=option_label(state.lang, trip["travel_style"]),
-            ))
+            ) + f" · {format_date(state.lang, created)}")
             open_col, delete_col, _ = st.columns([2, 1.4, 4])
             if trip.get("plan") and open_col.button(
                 t("trip_open"), key=f"open_{trip['id']}", type="primary", use_container_width=True
@@ -341,13 +332,14 @@ def trips_page() -> None:
                             state.trip = None
                         st.toast(t("trip_deleted"))
                         st.rerun()
+    footer(list(photos.values()))
 
 
 def destination_page(destination: str) -> None:
     back_col, _ = st.columns([2, 6])
     if back_col.button(t("dest_back"), use_container_width=True):
         go("destinations")
-    page_head(t("journal_eyebrow"), destination, t("journal_text"))
+    page_head(destination, t("journal_text"))
     try:
         entries = get_entries(destination)
         may_share = has_planned_trip(user_id, destination)
@@ -355,33 +347,30 @@ def destination_page(destination: str) -> None:
         st.error(t("journal_failed", error=exc))
         return
 
-    markup(f'<p class="section-label">{caps(t("journal_section"))}</p>')
+    markup(f'<h2>{t("journal_section")}</h2>')
     if not entries:
         st.caption(t("journal_empty"))
     cards = []
-    for i, entry in enumerate(entries):
-        photo = f'<img src="{html.escape(entry["photo_url"])}" />' if entry.get("photo_url") else ""
-        text = f'<div class="text">{html.escape(entry["text"])}</div>' if entry.get("text") else ""
-        badge = f' <span class="verified">{caps(t("journal_badge"))}</span>' if entry.get("verified") else ""
-        created = html.escape(entry.get("created_at", "")[:10])
+    for entry in entries:
+        photo = f'<img src="{html.escape(entry["photo_url"])}" alt="">' if entry.get("photo_url") else ""
+        text = html.escape(entry["text"]).replace("\n", "<br>").replace("$", "&#36;") if entry.get("text") else ""
+        badge = f' {t("journal_badge")}' if entry.get("verified") else ""
         cards.append(
-            f'<div class="memory-card {("rot-l", "rot-r", "rot-s")[i % 3]}{"" if photo else " text-only"}">{photo}{text}'
-            f'<div class="meta">{caps(entry["author"])}{badge}<span>· {created}</span></div></div>'
+            f'<div class="memory">{photo}<div>{text}<p class="note">{html.escape(entry["author"])}{badge}'
+            f' · {html.escape(entry.get("created_at", "")[:10])}</p></div></div>'
         )
     if cards:
-        markup(f'<div class="memory-grid">{"".join(cards)}</div>')
+        markup(f'<div class="memories">{"".join(cards)}</div>')
 
     if not may_share:
-        markup(f'<div class="locked-note">{html.escape(t("share_locked", place=destination))}</div>')
+        markup(f'<div class="locked">{html.escape(t("share_locked", place=destination))}</div>')
         return
-    markup(
-        f'<div class="pin-card"><h4>{t("share_title")}</h4>'
-        f'<p>{html.escape(t("share_text", place=destination))}</p></div>'
-    )
+    markup(f'<h2 style="margin-top:1.5rem">{t("share_title")}</h2>'
+           f'<p class="lede">{html.escape(t("share_text", place=destination))}</p>')
     with st.form("memory_form", clear_on_submit=True):
         text = st.text_area(t("share_story"))
         photo = st.file_uploader(t("share_photo"), type=["png", "jpg", "jpeg", "webp"])
-        submitted = st.form_submit_button(t("share_button"))
+        submitted = st.form_submit_button(t("share_button"), type="primary")
     if not submitted:
         return
     if not text.strip() and photo is None:
@@ -402,7 +391,7 @@ def destination_page(destination: str) -> None:
 
 
 def destinations_page() -> None:
-    page_head(t("dest_eyebrow"), t("dest_title"), t("dest_text"))
+    page_head(t("dest_title"), t("dest_text"))
     try:
         destinations = all_known_destinations()
         covers = {
@@ -415,54 +404,46 @@ def destinations_page() -> None:
     if not destinations:
         st.info(t("dest_empty"))
         return
-    cards = []
-    for row in destinations:
-        cover = covers[row["destination"]]
-        image = f'<img class="cover" src="{html.escape(cover)}" />' if cover else '<div class="cover"></div>'
-        cards.append(
-            f'<div class="dest-card">{image}<div class="name">{html.escape(row["destination"])}</div>'
-            f'<div class="count">{t("dest_count", count=row["trip_count"])}</div></div>'
-        )
-    markup(f'<div class="dest-board"><div class="dest-grid">{"".join(cards)}</div></div>')
-    st.write("")
-    columns = st.columns(3)
-    for i, row in enumerate(destinations):
-        if columns[i % 3].button(
-            t("dest_open", place=row["destination"]), key=f"open_{row['destination']}", use_container_width=True
-        ):
-            state.selected_destination = row["destination"]
-            st.rerun()
+    photos = lookup("cities", tuple(sorted(name for name, own in covers.items() if not own)[:50]))
+    for start in range(0, len(destinations), 3):
+        for column, row in zip(st.columns(3, gap="medium"), destinations[start:start + 3]):
+            name = row["destination"]
+            with column:
+                markup(cover(covers[name] or photos.get(name, {}).get("url", ""), short_name(name)))
+                if st.button(name, key=f"open_{name}", use_container_width=True):
+                    state.selected_destination = name
+                    st.rerun()
+                markup(f'<p class="note">{t("dest_count", count=row["trip_count"])}</p>')
+    footer(list(photos.values()))
 
 
 def trip_form() -> None:
     """The planning form. Runs the agent on submit and opens the new plan."""
     with st.form("travel_form"):
-        markup(f'<p class="section-label">{caps(t("route_dates"))}</p>')
-        left, right = st.columns(2)
-        origin = left.text_input(t("origin"), placeholder=t("origin_hint"), key="form_origin")
-        destination = right.text_input(t("destination"), placeholder=t("destination_hint"), key="form_destination")
-        left, middle, right = st.columns([2, 1, 1])
-        start_date = left.date_input(
+        with st.container(key="bar"):
+            columns = st.columns(8, gap=None)
+        origin = columns[0].text_input(t("origin"), placeholder=t("origin_hint"), key="form_origin")
+        destination = columns[1].text_input(t("destination"), placeholder=t("destination_hint"), key="form_destination")
+        start_date = columns[2].date_input(
             t("departure"), value=datetime.date.today() + datetime.timedelta(days=30),
-            min_value=datetime.date.today(), key="form_start",
+            min_value=datetime.date.today(), format="DD.MM.YYYY", key="form_start",
         )
-        days = middle.number_input(t("days"), min_value=1, max_value=30, value=5, key="form_days")
-        travelers = right.number_input(t("travelers"), min_value=1, max_value=9, value=1, key="form_travelers")
-
-        markup(f'<p class="section-label" style="margin-top:1.3rem;">{caps(t("budget_style"))}</p>')
-        left, middle, right = st.columns([2, 1, 1])
-        budget = left.number_input(t("budget"), min_value=1.0, value=600.0, step=50.0, key="form_budget")
-        currency = middle.selectbox(t("currency"), CURRENCIES, key="form_currency")
-        style = right.selectbox(
-            t("style"), STYLES, format_func=lambda option: option_label(state.lang, option), key="form_style"
-        )
-
-        markup(f'<p class="section-label" style="margin-top:1.3rem;">{caps(t("interests"))}</p>')
-        interests = st.multiselect(
-            t("interests_label"), INTERESTS, default=["Food", "Culture", "Shopping"],
-            format_func=lambda option: option_label(state.lang, option), key="form_interests",
-        )
-        submitted = st.form_submit_button(t("generate"), type="primary", use_container_width=True)
+        days = columns[3].number_input(t("days"), min_value=1, max_value=30, value=5, key="form_days")
+        travelers = columns[4].number_input(t("travelers"), min_value=1, max_value=9, value=1, key="form_travelers")
+        budget = columns[5].number_input(t("budget"), min_value=1, value=600, step=50, key="form_budget")
+        currency = columns[6].selectbox(t("currency"), CURRENCIES, key="form_currency")
+        submitted = columns[7].form_submit_button(t("generate"), type="primary", use_container_width=True)
+        with st.expander(t("more_options")):
+            left, right = st.columns([1, 2])
+            style = left.selectbox(
+                t("style"), STYLES, index=1, format_func=lambda option: option_label(state.lang, option), key="form_style"
+            )
+            interests = right.multiselect(
+                t("interests_label"), INTERESTS, default=["Food", "Culture", "Shopping"],
+                format_func=lambda option: option_label(state.lang, option), key="form_interests",
+            )
+    if not user_id:
+        markup(f'<p class="note">{t("guest_note")}</p>')
 
     if not submitted:
         return
@@ -494,13 +475,12 @@ def trip_form() -> None:
     state.remembered_trips = result.remembered_trips
     if result.saved and user_id:
         st.toast(t("saved"))
-    st.rerun()
+    go("plan")
 
 
 def places_map(places: list[dict]) -> None:
     points = [
-        {**place, "label": str(place["day"]), "day_name": day_label(place["day"], state.lang),
-         "color": DAY_COLORS[(place["day"] - 1) % len(DAY_COLORS)]}
+        {**place, "label": str(place["day"]), "day_name": day_label(place["day"], state.lang)}
         for place in places
     ]
     view = pdk.data_utils.compute_view([[p["lon"], p["lat"]] for p in points], view_proportion=1)
@@ -509,22 +489,22 @@ def places_map(places: list[dict]) -> None:
         map_style="light",
         initial_view_state=view,
         layers=[
-            pdk.Layer("ScatterplotLayer", points, get_position="[lon, lat]", get_fill_color="color",
-                      get_radius=1, radius_min_pixels=13, radius_max_pixels=13, pickable=True),
+            pdk.Layer("ScatterplotLayer", points, get_position="[lon, lat]", get_fill_color=[23, 57, 47],
+                      get_line_color=[255, 255, 255], stroked=True, line_width_min_pixels=2,
+                      get_radius=1, radius_min_pixels=14, radius_max_pixels=14, pickable=True),
             pdk.Layer("TextLayer", points, get_position="[lon, lat]", get_text="label", get_size=14,
                       get_color=[255, 255, 255], font_weight=700),
         ],
         tooltip={"text": "{day_name}: {name}"},
-    ), height=380)
-    st.caption(t("map_note"))
+    ), height=300)
+    markup(f'<p class="note">{t("map_note")}</p>')
 
 
 def refine_section(trip: dict) -> None:
-    st.markdown(f"#### {t('refine_title')}")
-    st.caption(t("refine_note"))
-    with st.form("refine_form", clear_on_submit=True):
-        request = st.text_input(t("refine_title"), placeholder=t("refine_hint"), label_visibility="collapsed")
-        submitted = st.form_submit_button(t("refine_button"))
+    with st.container(key="change"), st.form("refine_form", clear_on_submit=True):
+        field, button = st.columns([5, 1], gap=None)
+        request = field.text_input(t("refine_title"), placeholder=t("refine_hint"), label_visibility="collapsed")
+        submitted = button.form_submit_button(t("refine_button"), type="primary", use_container_width=True)
     if not submitted:
         return
     if not request.strip():
@@ -568,96 +548,160 @@ def trace_section(steps: list[dict]) -> None:
 
 def booking_section(trip: dict) -> None:
     start, end = trip["start_date"], return_date(trip["start_date"], trip["days"])
-    st.markdown(f"### {t('book_title')}")
-    with st.container(border=True):
-        st.caption(t("book_note"))
-        left, right = st.columns(2)
-        left.link_button(
-            t("book_flights"),
-            google_flights_link(trip["origin"], trip["destination"], start, end, trip["travelers"]),
+    markup(f'<h2>{t("book_title")}</h2>')
+    st.link_button(
+        t("book_flights"),
+        google_flights_link(trip["origin"], trip["destination"], start, end, trip["travelers"]),
+        use_container_width=True,
+    )
+    if end > start:  # a day trip needs no hotel
+        st.link_button(
+            t("book_hotels"), booking_hotels_link(trip["destination"], start, end, trip["travelers"]),
             use_container_width=True,
         )
-        if end > start:  # a day trip needs no hotel
-            right.link_button(
-                t("book_hotels"), booking_hotels_link(trip["destination"], start, end, trip["travelers"]),
-                use_container_width=True,
-            )
+    markup(f'<p class="note">{t("book_note")}</p>')
 
 
-def plan_section(trip: dict) -> None:
-    if not user_id:
-        st.warning(t("guest_not_saved"))
-    elif not trip["saved"]:
-        st.warning(t("not_saved"))
-
-    cells = [(t("route"), f'{trip["origin"] or "—"} → {trip["destination"]}')]
+def day_card(trip: dict, number: int, title: str, body: str, photo: dict | None, sight: str) -> None:
+    label = day_label(number, state.lang)
+    if photo:
+        picture = f'<img src="{html.escape(photo["url"])}" alt="{html.escape(sight)}">'
+    else:
+        picture = f"<span>{label}</span>"
+    when = label
     if trip["start_date"]:
-        end = return_date(trip["start_date"], trip["days"])
-        cells.append((t("dates"), f'{format_date(state.lang, trip["start_date"])} – {format_date(state.lang, end)}'))
-    cells += [
-        (t("duration"), t("duration_value", days=trip["days"], nights=trip["days"] - 1)),
-        (t("travelers_short"), str(trip["travelers"])),
-        (t("budget_short"), money(trip["budget"], trip["currency"])),
-    ]
-    markup('<div class="trip-summary">' + "".join(
-        f'<div class="cell"><div class="k">{caps(key)}</div><div class="v">{html.escape(value)}</div></div>'
-        for key, value in cells
-    ) + "</div>")
-    if state.get("remembered_trips"):
-        st.caption(t("memory_note", places=", ".join(row["destination"] for row in state.remembered_trips)))
+        when += f', {format_day(state.lang, trip["start_date"] + datetime.timedelta(days=number - 1))}'
+    slots = day_slots(body)
+    # The blank lines make Markdown resume inside the HTML.
+    text = "".join(
+        f"<div class=\"slot\"><b>{md(name)}</b><div>\n\n{md(line)}\n\n</div></div>" for name, line in slots
+    ) or f"\n\n{md(body)}\n\n"
+    markup(f'<div class="day"><div class="pic">{picture}</div><div class="txt"><p class="when">{when}</p>'
+           f"<h3>{md(title) or label}</h3>{text}</div></div>")
 
-    parts = split_plan(trip["plan"])
-    if parts.overview:
-        st.markdown(parts.overview)
-    if trip["places"]:
-        st.markdown(f"### {t('map_title')}")
-        places_map(trip["places"])
-    if parts.days:
-        st.markdown(f"### {t('days_title')}")
-        for tab, (_, title, body) in zip(st.tabs([day_label(day[0], state.lang) for day in parts.days]), parts.days):
-            with tab:
-                if title:
-                    st.markdown(f"#### {title}")
-                st.markdown(body)
-    st.warning(t("estimate_note"), icon="💶")
-    if parts.extras:
-        st.markdown(parts.extras)
 
-    st.download_button(
-        t("download_pdf"), data=pdf_bytes(trip["plan"], trip["language"]),
-        file_name="travel_plan.pdf", mime="application/pdf",
+def budget_section(budget: Budget, currency: str) -> None:
+    def money(written: str) -> str:  # the agent sometimes leaves the currency out
+        return md(written if re.search(r"[^\d\s.,+-]", written) else f"{written} {currency}")
+
+    largest = max(amount for _, _, amount in budget.items) or 1
+    bars = "".join(
+        f'<div class="bar"><span>{md(name)}</span><b>{money(written)}</b>'
+        f'<i><u style="width:{amount / largest:.0%}; --c:{BAR_COLORS[i % len(BAR_COLORS)]}"></u></i></div>'
+        for i, (name, written, amount) in enumerate(budget.items)
     )
-    refine_section(trip)
-    if state.get("agent_steps"):
-        trace_section(state.agent_steps)
+    sums = "".join(f"<div><span>{md(name)}</span><span>{money(written)}</span></div>" for name, written in budget.totals)
+    markup(f'<h2>{t("budget_title")}</h2>')
+    markup(f'<div class="bars">{bars}</div>' + (f'<div class="sums">{sums}</div>' if sums else ""))
+    if budget.note:
+        st.markdown(md(budget.note))
+    markup(f'<p class="note">{t("estimate_note")}</p>')
+
+
+def weather_section(weather: dict, month: int) -> None:
+    rain = f'{weather["avg_daily_precip_mm"]}'
+    markup(
+        '<div class="weather"><h3>'
+        + t("weather_title", month=in_month(state.lang, month), low=round(weather["avg_low_c"]), high=round(weather["avg_high_c"]))
+        + "</h3><p>"
+        + t("weather_text", years=weather["years_used"].replace("-", "–"), rain=rain.replace(".", ",") if state.lang == "tr" else rain)
+        + "</p></div>"
+    )
+
+
+def plan_hero(trip: dict, photo: dict | None) -> None:
+    if photo:
+        url = re.sub(r"[\"'\\<>()\s]", lambda match: f"%{ord(match[0]):02X}", photo["url"])
+        st.html(
+            "<style>.st-key-plan_hero { background-image: linear-gradient(to top, rgba(12,32,26,.9) 5%, "
+            f'rgba(12,32,26,.45) 50%, rgba(12,32,26,0) 85%), url("{url}"); }}</style>'
+        )
+    facts = [t("trip_from", origin=trip["origin"])] if trip["origin"] else []
     if trip["start_date"]:
-        st.divider()
-        booking_section(trip)
-    if user_id and st.button(t("see_memories", place=trip["destination"])):
-        state.page = "destinations"
-        state.selected_destination = trip["destination"]
-        st.rerun()
+        facts.append(format_range(state.lang, trip["start_date"], return_date(trip["start_date"], trip["days"])))
+    facts += [
+        t("duration_value", days=trip["days"], nights=trip["days"] - 1) if trip["days"] > 1 else t("day_trip"),
+        travelers_text(trip["travelers"]),
+        money(trip["budget"], trip["currency"]),
+    ]
+    with st.container(key="plan_hero"):
+        markup(f'<h1>{html.escape(short_name(trip["destination"]))}</h1>'
+               f'<p class="hero-text">{html.escape(" · ".join(facts))}</p>')
+        if trip.get("sample"):
+            if st.button(t("sample_own"), type="primary"):
+                go("home")
+        else:
+            refine_section(trip)
 
 
-def plan_page() -> None:
-    header_col, back_col = st.columns([5, 1])
-    with header_col:
-        page_head(t("plan_eyebrow"), t("plan_title"))
-    if back_col.button(t("back"), use_container_width=True):
-        go("home")
-    if not user_id and not state.trip:
-        st.info(t("guest_note"))
-    with st.expander(t("new_trip"), expanded=state.trip is None):
-        trip_form()
-    if state.trip:
-        plan_section(state.trip)
+def plan_page(trip: dict) -> None:
+    parts = split_plan(trip["plan"])
+    title, overview = split_title(parts.overview)
+    sections = split_sections(parts.extras)
+    budgets = [read_budget(body) for _, body in sections]
+
+    sights = lookup("sights", tuple(sorted({place["name"] for place in trip["places"]})))
+    of_day: dict[int, str] = {}
+    for place in trip["places"]:
+        if place["name"] in sights:
+            of_day.setdefault(place["day"], place["name"])
+    city = lookup("cities", (trip["destination"],)).get(trip["destination"])
+    hero = city or next(iter(sights.values()), None)
+
+    plan_hero(trip, hero)
+    with st.container(key="plan_body"):
+        if trip.get("sample"):
+            markup(f'<p class="note">{t("sample_note")}</p>')
+        elif not user_id:
+            st.warning(t("guest_not_saved"))
+        elif not trip["saved"]:
+            st.warning(t("not_saved"))
+
+        main, side = st.columns([2, 1], gap="large")
+        with main:
+            markup(f'<h2>{md(title) or t("days_title")}</h2>')
+            if overview:
+                st.markdown(md(overview))
+            if state.get("remembered_trips"):
+                st.caption(t("memory_note", places=", ".join(row["destination"] for row in state.remembered_trips)))
+            for number, day_title, body in parts.days:
+                sight = of_day.get(number, "")
+                day_card(trip, number, day_title, body, sights.get(sight), sight)
+        with side:
+            st.download_button(
+                t("download_pdf"), data=pdf_bytes(trip["plan"], trip["language"]), file_name="travel_plan.pdf",
+                mime="application/pdf", icon=":material/download:", use_container_width=True,
+            )
+            if trip["places"]:
+                markup(f'<h2>{t("map_title")}</h2>')
+                places_map(trip["places"])
+            for budget in filter(None, budgets):
+                budget_section(budget, trip["currency"])
+            if trip["start_date"]:
+                weather = lookup("weather", (trip["destination"], trip["start_date"].month))
+                if weather:
+                    weather_section(weather, trip["start_date"].month)
+            for (heading, body), budget in zip(sections, budgets):
+                if not budget:
+                    markup(f"<h2>{md(heading)}</h2>")
+                    st.markdown(md(body))
+            if trip["start_date"]:
+                booking_section(trip)
+
+        if state.get("agent_steps"):
+            trace_section(state.agent_steps)
+        if user_id and not trip.get("sample") and st.button(t("see_memories", place=trip["destination"])):
+            state.page = "destinations"
+            state.selected_destination = trip["destination"]
+            st.rerun()
+    footer([photo for photo in (hero, *(sights[name] for name in of_day.values())) if photo])
 
 
 navigation()
-if state.page == "home":
+if state.page == "plan" and state.trip:
+    plan_page(state.trip)
+elif state.page in ("home", "plan"):
     home_page()
-elif state.page == "plan":
-    plan_page()
 elif not user_id:
     sign_in_wall()
 elif state.page == "trips":

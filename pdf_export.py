@@ -6,7 +6,7 @@ from fpdf import FPDF
 from fpdf.fonts import FontFace
 
 FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
-INK, ACCENT, SHADE = (58, 46, 37), (194, 65, 12), (241, 227, 200)
+INK, ACCENT, SHADE = (21, 33, 29), (23, 57, 47), (233, 238, 235)
 HEADING_SIZES = {1: 18, 2: 14, 3: 12}
 TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}")
 
