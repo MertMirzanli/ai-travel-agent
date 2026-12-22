@@ -7,6 +7,7 @@ import re
 import time
 import uuid
 from pathlib import Path
+from urllib.parse import urlencode
 
 import pydeck as pdk
 import requests
@@ -20,7 +21,11 @@ from i18n import format_date, format_day, format_range, in_month, option_label, 
 from links import booking_hotels_link, google_flights_link, map_link
 from mcp_server import get_climate_normals
 from memory_store import (
-    all_known_destinations, delete_trip, get_trip, has_planned_trip, recall_all_trips, remember_trip,
+    GUEST, all_known_destinations, claim_trips, delete_trip, get_trip, has_planned_trip, recall_all_trips, remember_trip,
+)
+from opinions import (
+    DATES, MAX_COMMENT, MAX_NAME, TooManyOpinions, change_request, date_votes, delete_opinion, get_opinions,
+    mark_applied, needs_update, save_opinion, tally, waiting_counts,
 )
 from pdf_export import plan_to_pdf
 from photos import article_intros, article_photos, city_photos, english_titles
@@ -53,6 +58,11 @@ GUEST_RUNS_PER_DAY = 40
 browser_memory = st.components.v2.component("browser_memory", js="""
 export default function ({ data, setStateValue, parentElement }) {
   try {
+    if (data.visitor) { // its own id: for changing an opinion later, and for owning a plan without an account
+      const known = localStorage.getItem("travel_visitor");
+      if (!known) localStorage.setItem("travel_visitor", data.visitor);
+      else if (known !== data.visitor) setStateValue("visitor", known);
+    }
     if (data.draft) {
       localStorage.setItem("travel_draft", data.draft);
     } else if (!parentElement.asked) {
@@ -81,8 +91,15 @@ state.setdefault("selected_destination", None)
 state.setdefault("trip", None)  # the open plan, in the same shape as a row of the trips table
 state.setdefault("thread_id", str(uuid.uuid4()))
 state.setdefault("guest_runs", 0)
+state.setdefault("visitor", uuid.uuid4().hex)  # replaced by the id the browser remembers, if it has one
 
 user_id = st.user.email if st.user.get("is_logged_in") else ""  # missing when sign-in is not configured
+
+
+def owner_id() -> str:
+    """Whose trips these are. Without an account they belong to the browser. Only that
+    browser knows the id, so it must never be shown on a page."""
+    return user_id or GUEST + state.visitor
 
 
 def t(key: str, **values) -> str:
@@ -104,7 +121,8 @@ def show_error(key: str, exc: Exception) -> None:
     st.error(t(key))
 
 
-def go(page: str, destination: str | None = None) -> None:
+def go(page: str, destination: str | None = None, filled: dict | None = None) -> None:
+    state.filled = filled
     state.page = page
     state.selected_destination = destination
     state.scroll_top = True
@@ -140,6 +158,16 @@ def load_draft(draft: dict) -> None:
     state.agent_steps, state.remembered_trips = draft["steps"], []
 
 
+def store_trip(trip: dict) -> None:
+    owner = owner_id()
+    trip["id"] = remember_trip(
+        owner, trip["destination"], trip["origin"], trip["days"], trip["budget"], trip["currency"],
+        trip["interests"], trip["travel_style"], trip["plan"], trip["travelers"],
+        trip["start_date"].isoformat() if trip["start_date"] else None, trip["language"], trip["places"],
+    )
+    trip["user_id"], trip["saved"] = owner, True
+
+
 def restore_draft(token: str) -> None:
     """Brings back the plan after a reload. A plan made without an account is
     saved to the account the visitor has just signed in to."""
@@ -152,13 +180,12 @@ def restore_draft(token: str) -> None:
         trip = draft["trip"]
         draft["owner"] = user_id  # first, so that a second tab does not save it again
         try:
-            trip["id"] = remember_trip(
-                user_id, trip["destination"], trip["origin"], trip["days"], trip["budget"], trip["currency"],
-                trip["interests"], trip["travel_style"], trip["plan"], trip["travelers"],
-                trip["start_date"].isoformat(), trip["language"], trip["places"],
-            )
-            trip["saved"] = True
-            st.toast(t("saved"))
+            if trip.get("id"):  # already stored, because it was shared
+                claim_trips(trip["user_id"], user_id)
+                trip["user_id"] = user_id
+            else:
+                store_trip(trip)
+                st.toast(t("saved"))
         except Exception as exc:  # noqa: BLE001 - database or network failure
             logger.error("Could not save the plan after sign-in: %s", exc)
             draft["owner"] = ""
@@ -174,10 +201,10 @@ def forget_draft() -> None:
 
 
 def open_shared(token: str) -> None:
-    """Opens the plan of a share link, read-only."""
+    """Opens the plan of a share link: read-only, unless it is the visitor's own."""
     try:
         trip_id = read_share_token(token)
-        row = get_trip(trip_id) if trip_id else None
+        row = get_trip(trip_id, owner_id()) if trip_id else None
     except Exception as exc:  # noqa: BLE001 - database or network failure
         logger.error("Could not open a shared plan: %s", exc)
         row = None
@@ -185,9 +212,28 @@ def open_shared(token: str) -> None:
         st.query_params.clear()
         state.link_failed = True
         return
-    state.trip = {**trip_from_row(row), "id": None, "shared": True}
     state.agent_steps, state.remembered_trips = [], []
     state.page = "plan"
+    if row["mine"]:
+        st.query_params.clear()
+        state.trip = {**trip_from_row(row), "user_id": owner_id()}
+        state.thread_id = str(uuid.uuid4())
+        keep_draft()
+    else:
+        state.trip = {**trip_from_row(row), "id": None, "shared": trip_id}
+
+
+def visitor_known() -> None:
+    """The browser has told us its id: what was made with it is this visitor's."""
+    if user_id:
+        try:
+            if claim_trips(GUEST + state.visitor, user_id):
+                st.toast(t("saved"))
+        except Exception as exc:  # noqa: BLE001 - they stay with the browser and are moved next time
+            logger.error("Could not move the trips to the account: %s", exc)
+    if state.trip and state.trip.get("shared") and st.query_params.get("plan"):
+        open_shared(st.query_params["plan"])
+        st.rerun()
 
 
 def share_link(trip_id: str) -> str:
@@ -199,15 +245,20 @@ def page_effects() -> None:
     """The two things Streamlit cannot do itself: scroll up when another page
     opens, and let the browser remember its open plan."""
     with st.container(key="effects"):
-        remembered = browser_memory(
-            key="browser_memory", data={"draft": state.get("draft")}, on_draft_change=lambda: None
-        ).draft
+        memory = browser_memory(
+            key="browser_memory", data={"draft": state.get("draft"), "visitor": state.visitor},
+            on_draft_change=lambda: None, on_visitor_change=lambda: None,
+        )
+        remembered = memory.draft
         if state.pop("scroll_top", False):  # the random part makes the browser run it every time
             st.html(
                 f"<script>/* {uuid.uuid4().hex} */"
                 "document.querySelector('[data-testid=\"stMain\"]')?.scrollTo(0, 0);</script>",
                 unsafe_allow_javascript=True,
             )
+    if re.fullmatch(r"[0-9a-f]{32}", memory.visitor or "") and memory.visitor != state.visitor:
+        state.visitor = memory.visitor
+        visitor_known()
     if remembered and "asked_draft" not in state:
         state.asked_draft = True
         if not state.get("draft"):
@@ -471,15 +522,25 @@ def cover(photo_url: str, name: str) -> str:
 
 
 def trips_page() -> None:
-    page_head(t("trips_title"), t("trips_text"))
     try:
-        trips = recall_all_trips(user_id)
+        trips = recall_all_trips(owner_id())
     except Exception as exc:  # noqa: BLE001 - database or network failure
         show_error("trips_failed", exc)
         return
+    if not (user_id or trips):
+        sign_in_wall()
+        return
+    page_head(t("trips_title"), t("trips_text" if user_id else "trips_text_guest"))
+    if not user_id and st.button(t("sign_in_save"), key="trips_sign_in"):
+        st.login()
     if not trips:
         st.info(t("trips_empty"))
     photos = lookup("cities", tuple(sorted({trip["destination"] for trip in trips})[:50]))
+    try:
+        waiting = waiting_counts([trip["id"] for trip in trips])
+    except Exception as exc:  # noqa: BLE001 - the list is useful without them
+        logger.warning("Could not count the opinions: %s", exc)
+        waiting = {}
     for trip in trips:
         with st.container(border=True):
             picture, details = st.columns([1, 2.6], gap="medium", vertical_alignment="center")
@@ -494,6 +555,8 @@ def trips_page() -> None:
                 travelers=travelers_text(trip.get("travelers") or 1), budget=money(trip["budget"], trip["currency"]),
                 style=option_label(state.lang, trip["travel_style"]),
             ) + f" · {format_date(state.lang, created)}")
+            if count := waiting.get(trip["id"]):
+                markup(f'<p class="waiting">{t("friends_waiting_one") if count == 1 else t("friends_waiting", count=count)}</p>')
             open_col, delete_col, _ = st.columns([2, 1.4, 4])
             if trip.get("plan") and open_col.button(
                 t("trip_open"), key=f"open_{trip['id']}", type="primary", use_container_width=True
@@ -503,7 +566,7 @@ def trips_page() -> None:
                 st.write(t("trip_delete_ask", place=trip["destination"]))
                 if st.button(t("trip_delete_confirm"), key=f"delete_{trip['id']}"):
                     try:
-                        delete_trip(user_id, trip["id"])
+                        delete_trip(owner_id(), trip["id"])
                     except Exception as exc:  # noqa: BLE001 - database or network failure
                         show_error("trip_delete_failed", exc)
                     else:
@@ -603,6 +666,7 @@ def suggestions(language: str) -> dict:
 
 def trip_form() -> None:
     """The planning form. Runs the agent on submit and opens the new plan."""
+    filled = state.get("filled") or {}  # from an earlier trip, see plan_again
     with st.form("travel_form"):
         with st.container(key="bar"):
             columns = st.columns(8, gap=None)
@@ -611,21 +675,24 @@ def trip_form() -> None:
             t("destination"), placeholder=t("destination_hint"), key="form_destination", autocomplete="off"
         )
         start_date = columns[2].date_input(
-            t("departure"), value=datetime.date.today() + datetime.timedelta(days=30),
+            t("departure"), value=filled.get("start_date") or datetime.date.today() + datetime.timedelta(days=30),
             min_value=datetime.date.today(), format="DD.MM.YYYY", key="form_start",
         )
-        days = columns[3].number_input(t("days"), min_value=1, max_value=30, value=5, key="form_days")
-        travelers = columns[4].number_input(t("travelers"), min_value=1, max_value=9, value=1, key="form_travelers")
-        budget = columns[5].number_input(t("budget"), min_value=1, value=1000, step=50, key="form_budget")
-        currency = columns[6].selectbox(t("currency"), CURRENCIES, key="form_currency")
+        days = columns[3].number_input(t("days"), min_value=1, max_value=30, value=filled.get("days", 5), key="form_days")
+        travelers = columns[4].number_input(t("travelers"), min_value=1, max_value=9, value=filled.get("travelers", 1), key="form_travelers")
+        budget = columns[5].number_input(t("budget"), min_value=1, value=filled.get("budget", 1000), step=50, key="form_budget")
+        currency = columns[6].selectbox(
+            t("currency"), CURRENCIES, index=CURRENCIES.index(filled.get("currency", CURRENCIES[0])), key="form_currency"
+        )
         submitted = columns[7].form_submit_button(t("generate"), type="primary", use_container_width=True)
         with st.expander(t("more_options")):
             left, right = st.columns([1, 2])
             style = left.selectbox(
-                t("style"), STYLES, index=1, format_func=lambda option: option_label(state.lang, option), key="form_style"
+                t("style"), STYLES, index=STYLES.index(filled.get("travel_style", STYLES[1])),
+                format_func=lambda option: option_label(state.lang, option), key="form_style",
             )
             interests = right.multiselect(
-                t("interests_label"), INTERESTS, default=["Food", "Culture", "Shopping"],
+                t("interests_label"), INTERESTS, default=filled.get("interests", ["Food", "Culture", "Shopping"]),
                 format_func=lambda option: option_label(state.lang, option), key="form_interests",
             )
     with st.container(key="picker"):
@@ -689,6 +756,30 @@ def places_map(places: list[dict]) -> None:
     markup(f'<p class="note">{t("map_note")}</p>')
 
 
+def change_plan(trip: dict, request: str) -> bool:
+    """Lets the agent change the open plan. False if that failed."""
+    if not user_id and not take_guest_run():
+        st.warning(t("guest_limit"))
+        return False
+    result = run_with_progress(
+        lambda on_event: refine_travel_plan(
+            state.thread_id, request, trip, user_id=owner_id(), language=trip["language"], on_event=on_event
+        ),
+        "refine_failed",
+    )
+    if result is None:
+        return False
+    trip["plan"], trip["saved"] = result.plan, result.saved
+    trip["days"] = result.days or trip["days"]
+    if result.places is not None:
+        trip["places"] = result.places
+    state.agent_steps = result.steps
+    keep_draft()
+    if result.saved and user_id:
+        st.toast(t("saved"))
+    return True
+
+
 def refine_section(trip: dict) -> None:
     with st.container(key="change"), st.form("refine_form", clear_on_submit=True):
         field, button = st.columns([5, 1], gap=None)
@@ -699,26 +790,207 @@ def refine_section(trip: dict) -> None:
     if not request.strip():
         st.warning(t("refine_empty"))
         return
-    if not user_id and not take_guest_run():
-        st.warning(t("guest_limit"))
+    if change_plan(trip, request.strip()):
+        st.rerun()
+
+
+@st.cache_data(ttl=15, show_spinner=False)
+def _opinions(trip_id: str) -> list[dict]:
+    return get_opinions(trip_id)
+
+
+def opinions_of(trip_id: str) -> list[dict] | None:
+    """None if they cannot be read; the plan itself then still works."""
+    try:
+        return _opinions(trip_id)
+    except Exception as exc:  # noqa: BLE001 - database or network failure
+        logger.warning("Could not read the opinions: %s", exc)
+        return None
+
+
+def apply_opinions(trip: dict) -> None:
+    rows = opinions_of(trip["id"]) or []
+    if needs_update(rows, trip["places"]) and change_plan(trip, change_request(rows, trip["places"])):
+        try:
+            if trip["saved"]:
+                mark_applied([row for row in rows if not row["applied"]])
+        except Exception as exc:  # noqa: BLE001 - the plan is already changed and saved
+            logger.error("Could not mark the opinions: %s", exc)
+        _opinions.clear(trip["id"])
+        st.rerun()
+
+
+def plan_again(trip: dict) -> None:
+    """Back to the form with the same trip filled in, for choosing other dates."""
+    state.form_origin, state.form_destination = trip["origin"], trip["destination"]
+    filled = {key: trip[key] for key in ("days", "travelers", "currency", "travel_style", "interests")}
+    filled["budget"] = max(1, int(trip["budget"]))
+    if trip["start_date"] and trip["start_date"] >= datetime.date.today():
+        filled["start_date"] = trip["start_date"]
+    st.toast(t("dates_pick"))
+    go("home", filled=filled)
+
+
+def trip_dates(trip: dict) -> str:
+    return format_range(state.lang, trip["start_date"], return_date(trip["start_date"], trip["days"]))
+
+
+def vote_row(name: str, wants: str, skips: str) -> str:
+    return (f"<div><b>{html.escape(name)}</b>"
+            + (f'<span class="want">{html.escape(wants)}</span>' if wants else "")
+            + (f'<span class="skip">{html.escape(skips)}</span>' if skips else "") + "</div>")
+
+
+# Looks for new opinions by itself, so the owner sees them come in.
+@st.fragment(run_every=20)
+def opinion_results(trip: dict, names: dict[str, str], owner: bool) -> None:
+    trip_id = trip["id"] if owner else trip["shared"]
+    rows = opinions_of(trip_id) or []
+    votes = tally(rows, trip["places"])
+    can, cannot = date_votes(rows) if trip["start_date"] else ([], [])
+    if not rows:
+        if owner:
+            markup(f'<p class="note">{t("friends_none")}</p>')
         return
-    result = run_with_progress(
-        lambda on_event: refine_travel_plan(
-            state.thread_id, request.strip(), trip, user_id=user_id, language=trip["language"], on_event=on_event
-        ),
-        "refine_failed",
-    )
-    if result is None:
+    if not owner:
+        if not (votes or can or cannot or any(row["comment"] for row in rows)):
+            return
+        markup(f'<h2>{t("friends_title_shared")}</h2>')
+    people = lambda key, authors: f'{t(key)}: {", ".join(authors)}' if authors else ""  # noqa: E731
+    table = [vote_row(trip_dates(trip), people("dates_fit", can), people("dates_clash", cannot))] if can or cannot else []
+    table += [vote_row(names.get(name, name), people("friends_want", wants), people("friends_skip", skips))
+              for name, wants, skips in votes]
+    if table:  # st.html, because Markdown in what visitors write must not turn into links or pictures
+        st.html(f'<div class="votes">{"".join(table)}</div>')
+    for number, row in enumerate(rows):
+        if not (row["comment"] or owner):
+            continue
+        with st.container(key=f"opinion_{number}", horizontal=True, vertical_alignment="center"):
+            note = html.escape(row["comment"]) or t("friends_only_votes")
+            st.html(f'<p class="friend{"" if row["comment"] else " quiet"}"><b>{html.escape(row["author"])}</b> {note}</p>')
+            if owner and st.button(t("friends_delete"), key=f"opinion_delete_{number}", type="tertiary"):
+                try:
+                    delete_opinion(trip_id, row["visitor"])
+                except Exception as exc:  # noqa: BLE001 - database or network failure
+                    show_error("friends_delete_failed", exc)
+                else:
+                    _opinions.clear(trip_id)
+                    st.rerun(scope="fragment")
+    if not owner:
         return
-    trip["plan"], trip["saved"] = result.plan, result.saved
-    trip["days"] = result.days or trip["days"]
-    if result.places is not None:
-        trip["places"] = result.places
-    state.agent_steps = result.steps
-    keep_draft()
-    if result.saved and user_id:
-        st.toast(t("saved"))
-    st.rerun()
+    clash = len(cannot) > len(can)
+    if clash:
+        markup(f'<p class="note">{t("dates_clash_note")}</p>')
+        if st.button(t("dates_again"), key="dates_again", type="primary"):
+            plan_again(trip)
+    if needs_update(rows, trip["places"]):
+        if st.button(t("friends_apply"), key="opinions_apply", type="secondary" if clash else "primary"):
+            state.apply_opinions = state.scroll_top = True
+            st.rerun()
+        markup(f'<p class="note">{t("friends_apply_note")}</p>')
+        return
+    if not clash:
+        markup(f'<p class="note">{t("friends_settled")}</p>')
+    seen = [row for row in rows if not row["applied"]]
+    if seen:  # they ask for no change, so they are no longer new
+        try:
+            mark_applied(seen)
+            _opinions.clear(trip_id)
+        except Exception as exc:  # noqa: BLE001 - tried again at the next refresh
+            logger.warning("Could not mark the opinions: %s", exc)
+
+
+def ask_friends(trip: dict, names: dict[str, str]) -> None:
+    """Where the owner shares the plan and sees what the friends say. Needs no account."""
+    with st.container(key="opinions"):
+        st.header(t("ask_title"), anchor="ask")
+        if not trip.get("id"):
+            markup(f'<p>{t("ask_text")}</p>')
+            if st.button(t("ask_create"), key="ask_create", type="primary"):
+                try:
+                    store_trip(trip)
+                except Exception as exc:  # noqa: BLE001 - database or network failure
+                    show_error("ask_failed", exc)
+                else:
+                    keep_draft()
+                    st.rerun()
+            markup(f'<p class="note">{t("ask_privacy")}</p>')
+            return
+        link = share_link(trip["id"])
+        markup(f'<p>{t("ask_send")}</p>')
+        with st.container(key="ask_link", horizontal=True, vertical_alignment="center"):
+            st.code(link, language=None)
+            message = t("ask_message", place=short_name(trip["destination"]), link=link)
+            st.link_button(t("ask_whatsapp"), f"https://wa.me/?{urlencode({'text': message})}")
+        opinion_results(trip, names, owner=True)
+
+
+def opinion_form(trip: dict, names: dict[str, str]) -> None:
+    """What a friend who opened the share link fills in."""
+    trip_id = trip["shared"]
+    rows = opinions_of(trip_id)
+    if rows is None:
+        return
+    mine = next((row for row in rows if row["visitor"] == state.visitor), None)
+    places = list({place["name"]: place for place in trip["places"]}.values())
+    if state.get("opinion_filled") != (trip_id, state.visitor):  # what this browser said earlier
+        state.opinion_filled = (trip_id, state.visitor)
+        state.opinion_name = mine["author"] if mine else ""
+        state.opinion_comment = mine["comment"] if mine else ""
+        state.vote_dates = mine["votes"].get(DATES) if mine else None
+        for number, place in enumerate(places):
+            state[f"vote_{number}"] = mine["votes"].get(place["name"]) if mine else None
+    st.header(t("opinion_title"), anchor="opinion")
+    markup(f'<p class="lede">{t("opinion_text")}</p>')
+    with st.form("opinion_form"):
+        author = st.text_input(t("opinion_name"), key="opinion_name", max_chars=MAX_NAME)
+        votes, day = {}, None
+        if trip["start_date"]:
+            with st.container(key="vote_row_dates", horizontal=True, vertical_alignment="center"):
+                markup(f'<p class="vote-place">{t("dates_ask", dates=trip_dates(trip))}</p>')
+                fits = st.segmented_control(
+                    t("dates_ask", dates=trip_dates(trip)), [True, False], key="vote_dates", label_visibility="collapsed",
+                    format_func=lambda fits: t("dates_yes" if fits else "dates_no"),
+                )
+            if fits is not None:
+                votes[DATES] = fits
+        for number, place in enumerate(places):
+            if place["day"] != day:
+                day = place["day"]
+                markup(f'<p class="vote-day">{day_label(day, state.lang)}</p>')
+            name = names.get(place["name"], place["name"])
+            with st.container(key=f"vote_row_{number}", horizontal=True, vertical_alignment="center"):
+                markup(f'<p class="vote-place">{html.escape(name)}</p>')
+                vote = st.segmented_control(
+                    name, [True, False], key=f"vote_{number}", label_visibility="collapsed",
+                    format_func=lambda want: t("opinion_yes" if want else "opinion_no"),
+                )
+            if vote is not None:
+                votes[place["name"]] = vote
+        comment = st.text_area(t("opinion_comment"), key="opinion_comment", placeholder=t("opinion_hint"), max_chars=MAX_COMMENT)
+        sent = st.form_submit_button(t("opinion_resend" if mine else "opinion_send"), type="primary")
+    if not sent:
+        if mine:
+            with st.container(key="keep", horizontal=True, vertical_alignment="center"):
+                markup(f'<p>{t("opinion_thanks")}</p>')
+                if st.button(t("sample_own"), key="shared_own"):
+                    go("home")
+        return
+    if not author.strip():
+        st.warning(t("opinion_need_name"))
+    elif not votes and not comment.strip():
+        st.warning(t("opinion_need_text"))
+    else:
+        try:
+            save_opinion(trip_id, state.visitor, author, votes, comment)
+        except TooManyOpinions:
+            st.warning(t("opinion_full"))
+        except Exception as exc:  # noqa: BLE001 - database or network failure
+            show_error("opinion_failed", exc)
+        else:
+            _opinions.clear(trip_id)
+            st.toast(t("opinion_sent"))
+            st.rerun()
 
 
 def trace_section(steps: list[dict]) -> None:
@@ -736,12 +1008,14 @@ def trace_section(steps: list[dict]) -> None:
         markup(f'<div class="trace-timeline">{"".join(rows)}</div>')
 
 
-def booking_section(trip: dict) -> None:
+def booking_section(trip: dict, undecided: bool = False) -> None:
     start, end = trip["start_date"], return_date(trip["start_date"], trip["days"])
     needs_ticket = short_name(trip["origin"]).lower() != short_name(trip["destination"]).lower()
     if not needs_ticket and end == start:
         return
     markup(f'<h2>{t("book_title")}</h2>')
+    if undecided:
+        markup(f'<p class="note">{t("book_wait")}</p>')
     if needs_ticket:
         st.link_button(
             t("book_flights"),
@@ -834,9 +1108,8 @@ def trip_facts(trip: dict) -> list[str]:
     ]
 
 
-def book_section(trip: dict, sights: dict, cover: dict | None, budgets: list[Budget | None]) -> None:
+def book_section(trip: dict, sights: dict, intros: dict, cover: dict | None, budgets: list[Budget | None]) -> None:
     """The invitation to the plan as a book. The book itself opens in the browser, without a rerun."""
-    intros = lookup("intros", (state.lang, *sorted({place["name"] for place in trip["places"]})))
     book = book_pages(trip, state.lang, sights, intros, cover, budgets)
     budget = next(filter(None, budgets), None)
     if budget:
@@ -864,11 +1137,15 @@ def plan_hero(trip: dict, photo: dict | None) -> None:
     with st.container(key="plan_hero"):
         markup(f'<h1>{html.escape(short_name(trip["destination"]))}</h1>'
                f'<p class="hero-text">{html.escape(" · ".join(trip_facts(trip)))}</p>')
-        if trip.get("sample") or trip.get("shared"):
+        if trip.get("shared") and opinions_of(trip["shared"]) is not None:
+            markup(f'<a class="hero-link" href="#opinion">{t("shared_ask")}</a>')
+        elif trip.get("sample") or trip.get("shared"):
             if st.button(t("sample_own"), type="primary"):
                 go("home")
         else:
             refine_section(trip)
+            if state.pop("apply_opinions", False) and trip.get("id"):
+                apply_opinions(trip)
 
 
 def plan_page(trip: dict) -> None:
@@ -878,6 +1155,8 @@ def plan_page(trip: dict) -> None:
     budgets = [read_budget(body) for _, body in sections]
 
     sights = lookup("sights", tuple(sorted({place["name"] for place in trip["places"]})))
+    intros = lookup("intros", (state.lang, *sorted({place["name"] for place in trip["places"]}))) if trip["places"] else {}
+    names = {place: intro["name"] for place, intro in intros.items()}  # in the visitor's language
     of_day: dict[int, str] = {}
     for place in trip["places"]:
         if place["name"] in sights:
@@ -890,13 +1169,9 @@ def plan_page(trip: dict) -> None:
         if trip.get("sample"):
             markup(f'<p class="note">{t("sample_note")}</p>')
         elif trip.get("shared"):
-            markup(f'<p class="note">{t("shared_note")}</p>')
-        elif not user_id:
-            with st.container(key="keep", horizontal=True, vertical_alignment="center"):
-                markup(f'<p>{t("guest_not_saved")}</p>')
-                if st.button(t("sign_in_save"), key="sign_in_save"):
-                    st.login()
-        elif not trip["saved"]:
+            asks = opinions_of(trip["shared"]) is not None
+            markup(f'<p class="lede">{t("shared_note_ask" if asks else "shared_note")}</p>')
+        elif user_id and not trip["saved"]:
             st.warning(t("not_saved"))
         total = sum(budget_total(budget) for budget in budgets if budget)
         if total > trip["budget"]:
@@ -912,11 +1187,24 @@ def plan_page(trip: dict) -> None:
                 st.markdown(md(overview))
             if state.get("remembered_trips"):
                 st.caption(t("memory_note", places=", ".join(row["destination"] for row in state.remembered_trips)))
+            own = not (trip.get("sample") or trip.get("shared"))
+            answers = (opinions_of(trip["id"]) if own and trip.get("id") else None) or []
+            # Several travelers have to agree, so they are asked before the plan is read
+            # to the end. Somebody who travels alone finds the same box below the days.
+            asks_first = trip["travelers"] > 1 or bool(answers)
+            if own and asks_first:
+                ask_friends(trip, names)
             if trip["places"] and parts.days:
-                book_section(trip, sights, hero, budgets)
+                book_section(trip, sights, intros, hero, budgets)
             for number, day_title, body in parts.days:
                 sight = of_day.get(number, "")
                 day_card(trip, number, day_title, body, sights.get(sight), sight)
+            if own and not asks_first:
+                ask_friends(trip, names)
+            if trip.get("shared"):
+                opinion_form(trip, names)
+                with st.container(key="opinions"):
+                    opinion_results(trip, names, owner=False)
         with side:
             st.download_button(
                 t("download_pdf"), data=pdf_bytes(trip["plan"], trip["language"]), file_name="travel_plan.pdf",
@@ -927,10 +1215,13 @@ def plan_page(trip: dict) -> None:
                     t("calendar"), data=ics_bytes(trip["plan"], short_name(trip["destination"]), trip["start_date"], trip["language"]),
                     file_name="travel_plan.ics", mime="text/calendar", icon=":material/event:", use_container_width=True,
                 )
-            if user_id and trip.get("id"):
-                with st.popover(t("share_plan"), icon=":material/link:", use_container_width=True):
-                    st.write(t("share_plan_note"))
-                    st.code(share_link(trip["id"]), language=None, wrap_lines=True)
+            if own and not asks_first:
+                markup(f'<a class="side-link" href="#ask">{t("ask_title")}</a>')
+            if own and not user_id:
+                with st.container(key="keep"):
+                    markup(f'<p>{t("guest_shared" if trip.get("id") else "guest_not_saved")}</p>')
+                    if st.button(t("sign_in_save"), key="sign_in_save"):
+                        st.login()
             if trip["places"]:
                 markup(f'<h2>{t("map_title")}</h2>')
                 places_map(trip["places"])
@@ -945,7 +1236,7 @@ def plan_page(trip: dict) -> None:
                     markup(f"<h2>{md(heading)}</h2>")
                     st.markdown(md(body))
             if trip["start_date"]:
-                booking_section(trip)
+                booking_section(trip, undecided=needs_update(answers, trip["places"]))
 
         if state.get("agent_steps"):
             trace_section(state.agent_steps)
@@ -968,10 +1259,10 @@ if state.page == "plan" and state.trip:
     plan_page(state.trip)
 elif state.page in ("home", "plan"):
     home_page()
-elif not user_id:
-    sign_in_wall()
 elif state.page == "trips":
     trips_page()
+elif not user_id:
+    sign_in_wall()
 elif state.selected_destination:
     destination_page(state.selected_destination)
 else:

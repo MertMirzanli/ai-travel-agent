@@ -152,6 +152,31 @@
 .sums .over { color: var(--brick); }
 .stApp .stMarkdown .route { margin: .9rem 0 0; font-weight: 600; font-size: .95rem; }
 
+/* Opinions of friends */
+.stApp .stMarkdown a.hero-link { display: inline-flex; align-items: center; min-height: 48px; padding: 0 1.4rem; border-radius: 8px; background: var(--brick); color: #fff; font-weight: 600; text-decoration: none; }
+.st-key-opinions:not(:has(p, div.votes)) { display: none; }
+.stApp .stMarkdown a.side-link { display: flex; align-items: center; justify-content: center; min-height: 42px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); text-decoration: none; }
+.stApp .stMarkdown a.side-link:hover { border-color: var(--green); }
+.st-key-ask_link { gap: .6rem; }
+.st-key-ask_link > .stElementContainer:first-child { flex: 1 1 260px; min-width: 0; }
+.st-key-opinions { background: var(--tint); border-radius: 12px; padding: 1.3rem 1.5rem; margin-bottom: 1.25rem; gap: .6rem; }
+.stApp .st-key-opinions h2 { margin: 0; padding: 0; font-size: 1.6rem; line-height: 1.25; }
+.stApp .st-key-opinions [data-testid="stHeading"] { margin-bottom: .5rem; }
+.votes div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem 1rem; padding: .55rem 0; border-bottom: 1px solid var(--line); }
+.votes b { flex: 1 1 200px; font-weight: 600; }
+.votes .want { color: var(--green); }
+.votes .skip { color: var(--brick); }
+.stApp p.friend { margin: 0; overflow-wrap: anywhere; }
+.stApp p.friend.quiet { color: var(--soft); }
+.stApp p.friend b { font-weight: 600; margin-right: .4rem; }
+[class*="st-key-opinion_"][class*="stHorizontalBlock"] { flex-wrap: nowrap; }
+.stApp p.vote-day { color: var(--soft); margin: .6rem 0 0; }
+.stApp p.vote-place { font-weight: 600; margin: 0; }
+[class*="st-key-vote_row_"] { justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: .5rem; }
+[class*="st-key-vote_row_"] button { min-height: 42px; padding-inline: 1rem; }
+.st-key-plan_body [data-testid="stHeading"] h2 { padding: 1.2rem 0 0; font-size: 2rem; line-height: 1.15; letter-spacing: 0; }
+.stApp p.waiting { color: var(--brick); font-weight: 600; margin: 0; }
+
 /* Agent trace */
 .trace-step { padding: .8rem 0; border-top: 1px solid var(--line); }
 .trace-step:first-child { border: 0; }

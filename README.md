@@ -40,6 +40,10 @@ product backlog behind every feature.
 - **Trip book**: the plan can be opened as a book. Each day is a page with its
   photo and programme, facing a 3D map of its stops. Every stop has a photo and
   a short introduction from Wikipedia, and the whole trip can be played.
+- **Planning together**: a plan can be shared with a link. Neither the owner nor
+  the friends need an account. Friends say whether the dates work and which
+  sights they want to see, and can leave a note. The owner sees the answers on the plan and can have the agent update it with one button. Votes
+  are counted in code; the agent only gets the result and the notes.
 - Photos of cities and sights come from Wikipedia, with author and license
   credited at the bottom of the page.
 - A real example plan (5 days in Tokyo) that visitors can open without
@@ -199,6 +203,8 @@ Cloud OAuth client configuration this requires.
       `destination_tips.py`), plus an index on each table's lookup column.
       For an existing `trips` table, run `migrations/001_trip_details.sql`
       **before** deploying this version, otherwise new trips cannot be saved.
+      Then run `migrations/002_trip_opinions.sql`, which adds the table for the
+      answers of friends. Without it that part stays hidden.
    3. In Storage, create a **public** bucket named `destination-photos`
       (5 MB file size limit recommended, to match `MAX_PHOTO_BYTES`).
    4. In Project Settings → API Keys, copy the Project URL and the
@@ -230,6 +236,8 @@ Cloud OAuth client configuration this requires.
   `get_exchange_rate`, `get_climate_normals` and `locate_places`.
 - `sharing.py`: signs and checks the links of shared trips. The signature uses
   `SUPABASE_SERVICE_KEY`, so changing that key ends every link made before.
+- `opinions.py`: what friends think of a shared plan — reads/writes the
+  `trip_opinions` table, counts the votes and words the request to the agent.
 - `calendar_export.py`: turns a plan into an `.ics` file, one event per day.
 - `plan_view.py`: splits the plan's Markdown into overview, days, parts of the
   day and budget rows.

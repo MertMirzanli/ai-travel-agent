@@ -77,8 +77,8 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Nereden gideceğini yaz. Uçuş tahmini buna göre yapılıyor.",
     ),
     "guest_note": (
-        "No account needed. If you sign in later, the plan moves to My trips.",
-        "Hesap açman gerekmez. Sonradan giriş yaparsan plan Gezilerim'e taşınır.",
+        "No account needed to plan or to ask your friends. If you sign in later, the plan moves to My trips.",
+        "Plan yapmak ve arkadaşlarına sormak için hesap gerekmez. Sonradan giriş yaparsan plan Gezilerim'e taşınır.",
     ),
     "guest_limit": (
         "The limit for planning without an account is reached. Sign in to continue.",
@@ -108,8 +108,12 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Plan hazır ama Gezilerim'e kaydedilemedi. Kaybetmemek için indir.",
     ),
     "guest_not_saved": (
-        "This plan is only in this browser, for a day at most. Sign in to keep it and share it with a link.",
-        "Bu plan sadece bu tarayıcıda ve en fazla bir gün durur. Kalıcı olması ve linkle paylaşmak için giriş yap.",
+        "This plan stays in this browser for a day at most. Sign in to keep it and open it on any device.",
+        "Bu plan bu tarayıcıda en fazla bir gün durur. Kalıcı olsun ve her cihazdan açılsın istersen giriş yap.",
+    ),
+    "guest_shared": (
+        "This plan is in My trips, but only in this browser. Sign in to open it on other devices too.",
+        "Bu plan Gezilerim'de, ama yalnızca bu tarayıcıda. Başka cihazlardan da açmak istersen giriş yap.",
     ),
     "sign_in_save": ("Sign in and save", "Giriş yap ve kaydet"),
     "over_budget": (
@@ -124,14 +128,88 @@ STRINGS: dict[str, tuple[str, str]] = {
         "We couldn't find a place called \"{place}\". Check the spelling, or add the country.",
         "\"{place}\" adında bir yer bulamadık. Yazımını kontrol et ya da ülkesini de ekle.",
     ),
-    "share_plan": ("Share", "Paylaş"),
-    "share_plan_note": (
-        "Anyone with this link can see the plan, its dates and its budget, but not your name or email, and can't change it. "
-        "Deleting the trip closes the link.",
-        "Bu linki alan herkes planı, tarihleri ve bütçeyi görür. Adını ve e-postanı görmez, planı değiştiremez. "
-        "Geziyi silersen link de kapanır.",
+    # Asking friends about the plan
+    "ask_title": ("Ask your friends", "Arkadaşlarına sor"),
+    "ask_text": (
+        "Make a link and send it. They say whether the dates work and which places they want to see, and their answers show up here. "
+        "Nobody needs an account, you included.",
+        "Bir link oluşturup gönder. Tarih uyuyor mu, hangi yerleri istiyorlar, seçsinler. Cevaplar buraya düşer. "
+        "Ne senin ne onların hesap açması gerekir.",
     ),
+    "ask_create": ("Make a link", "Link oluştur"),
+    "ask_privacy": (
+        "Anyone with the link sees the plan, its dates and its budget. Only you can change the plan.",
+        "Linki alan herkes planı, tarihleri ve bütçeyi görür. Planı yalnızca sen değiştirebilirsin.",
+    ),
+    "ask_failed": ("Could not make the link. Try again in a moment.", "Link oluşturulamadı. Birazdan tekrar dene."),
+    "ask_send": (
+        "Send this link to your friends. It always opens the latest version of the plan. Deleting the trip in My trips closes it.",
+        "Bu linki arkadaşlarına gönder. Link hep planın son hâlini açar. Geziyi Gezilerim'den silersen link de kapanır.",
+    ),
+    "ask_whatsapp": ("Send on WhatsApp", "WhatsApp'tan gönder"),
+    "ask_message": (
+        "Our {place} plan. Do the dates work for you, and which places do you want to see? {link}",
+        "{place} planımız. Tarih sana uyuyor mu, hangi yerleri istersin? {link}",
+    ),
+    "friends_none": ("No answers yet. They will show up here.", "Henüz cevap yok. Gelince burada görünür."),
+    "dates_ask": ("Do the dates work? {dates}", "Tarih uyuyor mu? {dates}"),
+    "dates_yes": ("Yes", "Uyuyor"),
+    "dates_no": ("No", "Uymuyor"),
+    "dates_fit": ("Works for", "Uyuyor"),
+    "dates_clash": ("Doesn't work for", "Uymuyor"),
+    "dates_clash_note": ("The dates don't work for most of your friends.", "Bu tarih arkadaşlarının çoğuna uymuyor."),
+    "dates_again": ("Plan again with other dates", "Başka tarihle yeniden planla"),
+    "dates_pick": ("Choose the new dates. The new plan gets its own link.", "Yeni tarihi seç. Yeni planın kendi linki olur."),
     "shared_note": ("Someone shared this plan with you.", "Bu plan seninle paylaşıldı."),
+    "shared_ask": ("Say what you think", "Fikrini yaz"),
+    # Opinions of friends on a shared plan
+    "opinion_title": ("What do you think of this plan?", "Bu plana ne dersin?"),
+    "opinion_text": (
+        "Say whether the dates work, choose the places you want to see and add a note if you like. Everyone who has this link sees your name, choices and note.",
+        "Tarihin uyup uymadığını ve görmek istediğin yerleri seç, istersen not ekle. Adını, seçimlerini ve notunu bu linki açan herkes görür.",
+    ),
+    "opinion_name": ("Your name", "Adın"),
+    "opinion_yes": ("Want it", "İsterim"),
+    "opinion_no": ("Skip it", "İstemem"),
+    "opinion_comment": ("Note (optional)", "Not (isteğe bağlı)"),
+    "opinion_hint": ("E.g. Day 2 is too full for me", "Örn. 2. gün bana çok dolu geldi"),
+    "opinion_send": ("Send", "Gönder"),
+    "opinion_resend": ("Change my answer", "Cevabımı değiştir"),
+    "opinion_need_name": ("Write your name first.", "Önce adını yaz."),
+    "opinion_need_text": ("Answer at least one question or write a note.", "En az bir seçim yap ya da not yaz."),
+    "opinion_full": ("This plan can't take any more answers.", "Bu plan daha fazla cevap alamıyor."),
+    "opinion_sent": ("Sent", "Gönderildi"),
+    "opinion_failed": ("Could not send your answer.", "Cevabın gönderilemedi."),
+    "friends_title_shared": ("Answers so far", "Şimdiye kadar gelen cevaplar"),
+    "friends_want": ("Want it", "İsteyen"),
+    "friends_skip": ("Skip it", "İstemeyen"),
+    "friends_only_votes": ("answered and left no note", "cevap verdi, not bırakmadı"),
+    "friends_delete": ("Delete", "Sil"),
+    "friends_delete_failed": ("Could not delete the answer.", "Cevap silinemedi."),
+    "friends_apply": ("Update the plan with these", "Planı bunlara göre güncelle"),
+    "friends_apply_note": (
+        "Places that more people skip than want are replaced. Notes are taken into account.",
+        "İstemeyeni isteyeninden çok olan yerler değişir, notlar dikkate alınır.",
+    ),
+    "friends_settled": ("The plan fits these answers.", "Plan bu cevaplara uyuyor."),
+    "friends_waiting_one": ("1 new answer from friends", "Arkadaşlarından 1 yeni cevap"),
+    "friends_waiting": ("{count} new answers from friends", "Arkadaşlarından {count} yeni cevap"),
+    "shared_note_ask": (
+        "Your friend wants to know what you think of this trip. Have a look at the plan, then choose the places you want. No account needed.",
+        "Arkadaşın bu gezi için fikrini soruyor. Plana bak, sonra istediğin yerleri seç. Hesap açman gerekmez.",
+    ),
+    "opinion_thanks": (
+        "Your answer is in. You can change it above until the plan is settled.",
+        "Cevabın ulaştı. Plan kesinleşene kadar yukarıdan değiştirebilirsin.",
+    ),
+    "book_wait": (
+        "Some answers from friends are not in the plan yet. Settle the plan before you book.",
+        "Arkadaşlarından henüz plana işlenmemiş cevap var. Rezervasyondan önce planı kesinleştir.",
+    ),
+    "trips_text_guest": (
+        "The plans you shared from this browser. Sign in to open them on other devices too.",
+        "Bu tarayıcıdan paylaştığın planlar. Başka cihazlardan da açmak istersen giriş yap.",
+    ),
     "shared_missing": ("This link doesn't work. The trip may have been deleted.", "Bu link çalışmıyor. Gezi silinmiş olabilir."),
     "calendar": ("Add to calendar", "Takvime ekle"),
     "map_open": ("Open in Google Maps", "Google Maps'te aç"),

@@ -27,6 +27,7 @@ from cities import city_suggestions
 from links import booking_hotels_link, google_flights_link, map_link
 from sharing import read_share_token, share_token
 from pdf_export import plan_to_pdf
+import opinions
 import photos
 from plan_view import day_slots, localize_plan, read_budget, return_date, split_plan, split_sections, split_title
 from trip_book import book_pages
@@ -62,6 +63,10 @@ class _FakeTable:
         self._filters.append(("ilike", col, value))
         return self
 
+    def in_(self, col, values):
+        self._filters.append(("in", col, values))
+        return self
+
     def order(self, col):
         self._filters.append(("order", col))
         return self
@@ -69,6 +74,11 @@ class _FakeTable:
     def insert(self, row):
         self._pending_insert = dict(row)
         return self
+
+    def upsert(self, row, on_conflict):
+        keys = on_conflict.split(",")
+        self._rows[:] = [r for r in self._rows if any(r[key] != row[key] for key in keys)]
+        return self.insert(row)
 
     def update(self, changes):
         self._pending_update = dict(changes)
@@ -94,6 +104,9 @@ class _FakeTable:
             elif kind == "ilike":
                 col, value = args
                 rows = [r for r in rows if str(r.get(col, "")).strip().lower() == value.strip().lower()]
+            elif kind == "in":
+                col, values = args
+                rows = [r for r in rows if r.get(col) in values]
             elif kind == "order":
                 (col,) = args
                 rows = sorted(rows, key=lambda r: r.get(col) or "")
@@ -499,6 +512,83 @@ def test_share_links_only_open_the_trip_they_were_made_for(monkeypatch):
     assert read_share_token("trip-1.ş") is None
     monkeypatch.setenv("SUPABASE_SERVICE_KEY", "another-secret")
     assert read_share_token(token) is None
+
+
+PLACES = [{"name": "Colosseum", "day": 1}, {"name": "Pantheon", "day": 2}, {"name": "Trevi Fountain", "day": 2}]
+
+
+def test_each_browser_has_one_opinion_per_trip(fake_supabase):
+    opinions.save_opinion("t1", "a", "  Ada   Lovelace ", {"Colosseum": True}, " Hi ")
+    opinions.save_opinion("t1", "a", "Ada", {"Colosseum": False}, "")
+    opinions.save_opinion("t1", "b", "Can", {}, "x" * 900)
+    opinions.save_opinion("t2", "a", "Ada", {}, "Other trip")
+    rows = {row["visitor"]: row for row in opinions.get_opinions("t1")}
+    assert set(rows) == {"a", "b"}
+    assert rows["a"]["votes"] == {"Colosseum": False} and len(rows["b"]["comment"]) == opinions.MAX_COMMENT
+    opinions.delete_opinion("t1", "a")
+    assert [row["visitor"] for row in opinions.get_opinions("t1")] == ["b"]
+    assert len(opinions.get_opinions("t2")) == 1
+
+
+def test_a_shared_plan_takes_a_limited_number_of_opinions(fake_supabase):
+    for number in range(opinions.MAX_PER_TRIP):
+        opinions.save_opinion("t1", str(number), "A", {}, "Hi")
+    opinions.save_opinion("t1", "0", "A", {}, "Changed")  # an earlier visitor can still change theirs
+    with pytest.raises(opinions.TooManyOpinions):
+        opinions.save_opinion("t1", "new", "A", {}, "Hi")
+
+
+def test_opinions_changed_during_the_update_stay_waiting(fake_supabase):
+    opinions.save_opinion("t1", "a", "Ada", {}, "Museums")
+    opinions.save_opinion("t1", "b", "Can", {}, "Food")
+    read = [dict(row) for row in opinions.get_opinions("t1")]
+    assert opinions.waiting_counts(["t1", "t2"]) == {"t1": 2}
+    for row in fake_supabase._tables[opinions.TABLE]:
+        if row["visitor"] == "b":
+            row["updated_at"] = "2030-01-01T00:00:00+00:00"
+    opinions.mark_applied(read)
+    assert opinions.waiting_counts(["t1", "t2"]) == {"t1": 1}
+    assert opinions.waiting_counts([]) == {}
+
+
+def test_change_request_counts_the_votes():
+    rows = [
+        {"author": "Ada", "votes": {"Colosseum": True, "Pantheon": False, "Gone": False}, "comment": 'Less "walking"\nplease',
+         "applied": False},
+        {"author": "Can", "votes": {"Colosseum": False, "Pantheon": False}, "comment": "", "applied": True},
+    ]
+    assert opinions.tally(rows, PLACES) == [("Colosseum", ["Ada"], ["Can"]), ("Pantheon", [], ["Ada", "Can"])]
+    keep, take_out = opinions.change_request(rows, PLACES).splitlines()[1:3]
+    assert "Colosseum" in keep and "Pantheon" in take_out and "Gone" not in take_out
+    assert opinions.change_request(rows, PLACES).splitlines()[-1] == '- "Ada": "Less \\"walking\\"\\nplease"'
+
+
+def test_only_answers_that_ask_for_a_change_need_an_update():
+    def answer(votes, comment="", applied=False):
+        return {"author": "Ada", "votes": votes, "comment": comment, "applied": applied}
+
+    assert not opinions.needs_update([], PLACES)
+    assert not opinions.needs_update([answer({"Colosseum": True, opinions.DATES: False})], PLACES)
+    assert opinions.needs_update([answer({"Colosseum": False})], PLACES)
+    assert not opinions.needs_update([answer({"Colosseum": False}), answer({"Colosseum": True}, applied=True)], PLACES)
+    assert opinions.needs_update([answer({}, "Less walking")], PLACES)
+    assert not opinions.needs_update([answer({}, "Less walking", applied=True)], PLACES)
+    assert "walking" not in opinions.change_request([answer({}, "Less walking", applied=True)], PLACES)
+    assert opinions.date_votes([answer({opinions.DATES: False}), answer({})]) == ([], ["Ada"])
+
+
+def test_a_trip_shared_without_an_account_moves_to_the_account(fake_supabase):
+    guest = memory_store.GUEST + "a" * 32
+    trip_id = _save(user_id=guest)
+    assert memory_store.get_trip(trip_id, guest)["mine"]
+    assert not memory_store.get_trip(trip_id, memory_store.GUEST + "b" * 32)["mine"]
+    assert not memory_store.get_trip(trip_id)["mine"]
+    assert memory_store.all_known_destinations() == []  # a guest's trip is not listed for everybody
+    assert memory_store.claim_trips(memory_store.GUEST + "b" * 32, "ada@example.com") == 0
+    assert memory_store.claim_trips(guest, "ada@example.com") == 1
+    assert memory_store.recall_all_trips(guest) == []
+    assert [trip["id"] for trip in memory_store.recall_all_trips("ada@example.com")] == [trip_id]
+    assert memory_store.get_trip(trip_id, "ada@example.com")["mine"]
 
 
 def test_get_trip_leaves_out_the_account(fake_supabase):
