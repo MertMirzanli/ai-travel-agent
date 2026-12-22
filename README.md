@@ -137,7 +137,7 @@ free tier; the UI still surfaces a clear error if every attempt fails.
 (OIDC, via Google) instead of a custom password system. My Trips and
 Destinations require being signed in. Planning does not. A plan made without
 an account is kept in the server's memory for up to a day, found again through
-a random token in the `travel_draft` cookie, and saved to the account if the
+a random token in the browser's local storage, and saved to the account if the
 visitor signs in; a server restart clears it. Guest plans are capped per session and per day
 (`GUEST_RUNS_PER_SESSION`, `GUEST_RUNS_PER_DAY` in `app.py`) to protect the
 Gemini quota.
