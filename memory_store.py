@@ -2,6 +2,7 @@ import os
 
 from supabase import Client, create_client
 
+GUEST = "guest:"  # owner of a trip shared without an account: this and the id of the browser
 DEFAULT_RECALL = 3
 
 _client: Client | None = None
@@ -44,15 +45,17 @@ def recall_all_trips(user_id: str) -> list[dict]:
 
 def all_known_destinations() -> list[dict]:
     """Every destination anyone has actually planned here (across all
-    accounts), most-planned first — the index for the Destinations page.
+    accounts, but not without one), most-planned first — the index for the Destinations page.
 
     Grouped case/whitespace-insensitively so "Spain", "spain" and " Spain "
     count as the same destination instead of splintering into separate
     cards; the most common original spelling is used as the display label.
     """
-    res = _get_client().table("trips").select("destination").execute()
+    res = _get_client().table("trips").select("destination,user_id").execute()
     variants_by_key: dict[str, dict[str, int]] = {}
     for row in res.data:
+        if row["user_id"].startswith(GUEST):
+            continue
         raw = row["destination"].strip()
         key = raw.lower()
         variants = variants_by_key.setdefault(key, {})
@@ -112,8 +115,19 @@ def delete_trip(user_id: str, trip_id: str) -> None:
     _get_client().table("trips").delete().eq("id", trip_id).eq("user_id", user_id).execute()
 
 
-def get_trip(trip_id: str) -> dict | None:
-    """One trip for its share link, without the account it belongs to. The
-    caller must have checked the link's signature."""
+def claim_trips(guest_id: str, user_id: str) -> int:
+    """Moves the trips a visitor shared without an account to the account they have
+    just signed in to. The share links keep working. Returns how many were moved."""
+    res = _get_client().table("trips").update({"user_id": user_id}).eq("user_id", guest_id).execute()
+    return len(res.data)
+
+
+def get_trip(trip_id: str, viewer: str = "") -> dict | None:
+    """One trip for its share link, without the account it belongs to; `mine` says
+    whether that is the viewer's. The caller must have checked the link's signature."""
     rows = _get_client().table("trips").select("*").eq("id", trip_id).execute().data
-    return {key: value for key, value in rows[0].items() if key != "user_id"} if rows else None
+    if not rows:
+        return None
+    trip = dict(rows[0])
+    account = trip.pop("user_id")
+    return {**trip, "mine": bool(viewer) and account == viewer}
