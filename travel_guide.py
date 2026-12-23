@@ -34,6 +34,10 @@ class NoGuide(ValueError):
     """Wikivoyage has no guide for this place."""
 
 
+def guide_url(title: str) -> str:
+    return "https://en.wikivoyage.org/wiki/" + requests.utils.quote(title.replace(" ", "_"))
+
+
 def split_passages(title: str, text: str) -> list[str]:
     """Cuts a guide into passages of whole lines, each starting with its headings."""
     passages: list[str] = []
@@ -141,7 +145,7 @@ def search(destination: str, queries: list[str], stories: list[str], headers: di
 
     result = {
         "guide": index["title"],
-        "url": "https://en.wikivoyage.org/wiki/" + requests.utils.quote(index["title"].replace(" ", "_")),
+        "url": guide_url(index["title"]),
         "passages": closest(index["passages"], index.get("vectors"), PASSAGES_PER_QUERY),
     }
     if stories:

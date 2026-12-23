@@ -95,6 +95,9 @@ STRINGS: dict[str, tuple[str, str]] = {
     "step_search_travel_guide": ("Reading the travel guide", "Gezi rehberine bakıyor"),
     "step_locate_places": ("Finding the sights on the map", "Gezilecek yerleri haritada buluyor"),
     "step_calculate_travel_budget": ("Adding up the budget", "Bütçeyi topluyor"),
+    "step_find_venues": ("Looking for places to eat near the sights", "Durakların yakınında yemek yiyecek yer arıyor"),
+    "step_check": ("Checking the plan", "Planı kontrol ediyor"),
+    "step_fix": ("Correcting what the check found", "Kontrolde çıkan eksikleri düzeltiyor"),
     "step_retry": ("Gemini didn't respond, trying again ({detail}/3)", "Gemini yanıt vermedi, tekrar deniyor ({detail}/3)"),
     "plan_failed": ("Could not create the plan.", "Plan oluşturulamadı."),
     "plan_failed_hint": (

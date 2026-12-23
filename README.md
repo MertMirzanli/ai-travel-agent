@@ -29,6 +29,14 @@ product backlog behind every feature.
   main sights from Wikipedia, so the plan can be shown on a map. It also
   reports sights of the same day that are more than 40 km apart, and the agent
   moves them before it writes the plan.
+- Real places to eat (`find_venues`): restaurants and cafes within walking
+  distance of each day's sights, from the listings of Wikivoyage's city and
+  district pages. Places that are closed on that weekday are left out, and a
+  museum that is closed on its day is reported, so the agent moves it.
+- **The agent checks its own plan**: before the traveler sees a plan, code
+  checks the number of days, the budget table, places to eat, closed sights and
+  sights no source knows. Problems go back to the agent once. The first plan is
+  kept if the corrected one is worse or the model does not answer.
 - Retrieval (RAG): `search_travel_guide` searches the destination's Wikivoyage
   guide and the stories travelers left on the Destinations page by meaning, so
   the plan can name real restaurants, markets and local advice. The guide is
@@ -82,14 +90,17 @@ product backlog behind every feature.
 ## Architecture
 
 The agent is a **LangGraph** state graph (`agent.py`), not a hand-rolled
-`while` loop. It has two nodes:
+`while` loop. It has three nodes:
 
 - **`agent`** — calls Gemini (bound to the available tools) and decides
   whether to call a tool or produce the final plan.
 - **`tools`** — executes whichever MCP tool(s) the model asked for.
+- **`check`** — checks the finished plan with code (`plan_check.py`), so it
+  costs no model call unless there is something to correct.
 
 A conditional edge loops `agent → tools → agent` until the model stops
-requesting tools, then the graph ends. Every node run appends a structured
+requesting tools. The plan then goes to `check`, which ends the graph or sends
+the plan back to `agent` once, with the problems it found. Every node run appends a structured
 step (what happened, with what arguments/result, how long it took) to the
 graph state; `app.py` renders that list in an expander so the agent's
 reasoning is visible instead of opaque.
@@ -99,7 +110,7 @@ Tools are not bound directly in-process. Instead:
 1. `agent.py` launches `mcp_server.py` as a subprocess (stdio transport) — a
    small [MCP](https://pypi.org/project/mcp/) server that exposes
    `calculate_travel_budget`, `get_exchange_rate`, `get_climate_normals`,
-   `locate_places` and `search_travel_guide` as MCP tools.
+   `locate_places`, `find_venues` and `search_travel_guide` as MCP tools.
 2. It opens an MCP `Client` to that subprocess, reads the tools' names,
    descriptions and JSON schemas from it and binds them to Gemini. The
    LangGraph `tools` node runs the requested tools through the same client,
@@ -252,8 +263,10 @@ Cloud OAuth client configuration this requires.
   the Supabase `destination_entries` table (text stories) and uploads
   photos to the `destination-photos` Supabase Storage bucket.
 - `mcp_server.py`: the MCP server exposing `calculate_travel_budget`,
-  `get_exchange_rate`, `get_climate_normals`, `locate_places` and
-  `search_travel_guide`.
+  `get_exchange_rate`, `get_climate_normals`, `locate_places`, `find_venues`
+  and `search_travel_guide`.
+- `venues.py`: reads Wikivoyage's listings and opening hours for `find_venues`.
+- `plan_check.py`: the rules a finished plan has to pass.
 - `travel_guide.py`: the retrieval behind `search_travel_guide`.
 - `ticket_prices.py`: looks up the cheapest return flight for the trip.
 - `conversations.py`: reads/writes the `trip_conversations` table.
