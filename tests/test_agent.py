@@ -903,3 +903,25 @@ def test_agent_end_to_end_smoke():
     )
     assert result.plan
     assert any(step["node"] == "tool" for step in result.steps)
+
+
+def test_looking_up_some_sights_again_keeps_the_others_on_the_map():
+    def looked_up(found, not_found=(), **more):
+        places = [{"day": day, "name": name} for name, day in found]
+        return ToolMessage(json.dumps({"found": places, "not_found": list(not_found), **more}),
+                           name="locate_places", tool_call_id="x")
+
+    def names(*messages):
+        return [place["name"] for place in agent._located_places(list(messages)) or []]
+
+    first = looked_up([("Colosseum", 1), ("Trevi Fountain", 3)], ["Panteon"])
+    assert names(first, looked_up([("Pantheon", 2)])) == ["Colosseum", "Pantheon", "Trevi Fountain"]
+    assert names(first, looked_up([], ["Panteon"])) == ["Colosseum", "Trevi Fountain"]
+    # The whole trip again replaces everything, a day that was too long only that day.
+    assert names(first, looked_up([("Forum", 1), ("Vatican", 2), ("Navona", 3)])) == ["Forum", "Vatican", "Navona"]
+    far = looked_up([("Colosseum", 1), ("Trevi Fountain", 3), ("Ostia", 3)], too_far_apart=["Day 3"])
+    assert names(far, looked_up([("Trevi Fountain", 3), ("Navona", 3)])) == ["Colosseum", "Trevi Fountain", "Navona"]
+    # A later request counts alone, and one without a look-up changes nothing.
+    assert names(first, HumanMessage("change"), looked_up([("Vatican", 2)])) == ["Vatican"]
+    assert names(first, HumanMessage("change")) == ["Colosseum", "Trevi Fountain"]
+    assert agent._located_places([HumanMessage("plan")]) is None
