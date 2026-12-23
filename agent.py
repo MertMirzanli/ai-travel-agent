@@ -323,6 +323,35 @@ def _last_result(messages: list, tool: str, key: str):
     return None
 
 
+def _located_places(messages: list) -> list[dict] | None:
+    """The sights for the map. The agent may look some of them up a second time: after a name
+    that was not found only that one, after sights too far apart the days it has changed."""
+    turns: list[list[dict]] = [[]]
+    for message in messages:
+        if isinstance(message, HumanMessage):
+            turns.append([])
+        elif isinstance(message, ToolMessage) and message.name == "locate_places":
+            try:
+                result = json.loads(message.content)
+                turns[-1].append({"found": result["found"], "asked": len(result["found"]) + len(result["not_found"]),
+                                  "far": "too_far_apart" in result})
+            except (json.JSONDecodeError, KeyError, TypeError):
+                continue
+    calls = next((turn for turn in reversed(turns) if turn), None)
+    if calls is None:
+        return None
+    places, last = calls[0]["found"], calls[0]
+    for call in calls[1:]:
+        names, days = {place["name"] for place in call["found"]}, {place["day"] for place in call["found"]}
+        if call["asked"] >= last["asked"]:  # the whole trip again
+            places, last = call["found"], call
+            continue
+        places = [place for place in places
+                  if place["name"] not in names and not (last["far"] and place["day"] in days)] + call["found"]
+        last = {**call, "asked": last["asked"]}
+    return sorted(places, key=lambda place: place["day"])
+
+
 TICKET_LINE = {
     "en": "- [Flight: {price} {currency} return per person]({url}), found on Aviasales for {depart} to {return}. "
           "The price can change.",
@@ -496,7 +525,7 @@ def generate_travel_plan(destination: str, days: int, budget: float,
     plan = _with_source(plan, state["messages"], language, ticket=trip["ticket"])
     result = AgentRunResult(
         plan=plan, steps=state["steps"], remembered_trips=past_trips,
-        places=_last_result(state["messages"], "locate_places", "found"),
+        places=_located_places(state["messages"]),
     )
     if not user_id:  # planned without an account: nothing to save it to
         result.saved = False
@@ -536,7 +565,7 @@ def refine_travel_plan(thread_id: str, feedback: str, trip: dict, user_id: str =
     state = asyncio.run(_run_agent_turn(thread_id, messages, on_event))
     result = AgentRunResult(
         plan=_with_source(_final_plan(state), state["messages"], language, trip.get("plan", "")),
-        steps=state["steps"], places=_last_result(state["messages"], "locate_places", "found"),
+        steps=state["steps"], places=_located_places(state["messages"]),
         trip_id=trip.get("id"),
     )
     result.days = len(split_plan(result.plan).days) or None
