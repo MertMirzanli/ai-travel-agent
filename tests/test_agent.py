@@ -35,6 +35,8 @@ import opinions
 import photos
 import ticket_prices
 import travel_guide
+import venues
+from plan_check import find_problems
 from plan_view import day_slots, localize_plan, read_budget, return_date, split_plan, split_sections, split_title
 from trip_book import book_pages
 
@@ -671,6 +673,8 @@ def test_trip_length_and_links_agree_on_nights():
 
 def test_locate_places_drops_results_far_from_the_destination(monkeypatch):
     def fake_get(url, params=None, timeout=None, headers=None):
+        if params.get("generator") == "search":
+            return _FakeHttpResponse({})
         if url == mcp_server.WIKIPEDIA_API:
             return _FakeHttpResponse({"query": {
                 "normalized": [{"from": "near museum", "to": "Near museum"}],
@@ -684,14 +688,17 @@ def test_locate_places_drops_results_far_from_the_destination(monkeypatch):
         return _fake_weather_get(url, params, timeout)
 
     monkeypatch.setattr(mcp_server.requests, "get", fake_get)
+    monkeypatch.setattr(mcp_server, "_guide", lambda destination: {"listings": [], "text": "the old quarter nearby"})
     result = mcp_server.locate_places("Testville", ["near museum", "Far Museum", "Nothing"], [1, 1, 2])
     assert result["found"] == [{"day": 1, "name": "near museum", "lat": 10.01, "lon": 20.01}]
     assert result["not_found"] == ["Far Museum", "Nothing"]
+    known = mcp_server.locate_places("Testville", ["Nothing", "Old Quarter"], [1, 2])
+    assert (known["not_found"], known["exists_but_not_on_the_map"]) == (["Nothing"], ["Old Quarter"])
     assert "error" in mcp_server.locate_places("Testville", ["Near Museum"], [])
 
 
 def _fake_turn(plan):
-    async def run(thread_id, messages, on_event=None, fixed_args=None):
+    async def run(thread_id, messages, on_event=None, fixed_args=None, days=None):
         run.messages, run.fixed_args = messages, fixed_args
         return {"messages": [*messages, agent.AIMessage(content=plan)], "steps": []}
     return run
@@ -925,3 +932,170 @@ def test_looking_up_some_sights_again_keeps_the_others_on_the_map():
     assert names(first, HumanMessage("change"), looked_up([("Vatican", 2)])) == ["Vatican"]
     assert names(first, HumanMessage("change")) == ["Colosseum", "Trevi Fountain"]
     assert agent._located_places([HumanMessage("plan")]) is None
+
+
+LISTINGS = """== See ==
+* {{see
+| name=City Museum | alt=Museo Civico | lat=10.0 | long=20.0
+| hours=Tue-Sun 10:00-18:00 | price={{EUR|12}} | lastedit=2025-01-01
+| content=Old [[Rome|Roman]] things.
+}}
+== Eat ==
+* {{eat | name=Trattoria Uno | lat=10.001 | long=20.0 | hours=Closed Mondays | content=Fresh pasta. | lastedit=2025-02-02}}
+* {{eat | name=Osteria Due | lat=10.004 | long=20.0 | content=Fish. {{dead link|date=2020}} | lastedit=2024-02-02}}
+* {{listing | type=eat | name=Old Place | lat=10.0 | long=20.0 | content=Soup.}}
+* {{eat | name=Far Away | lat=11 | long=20.0 | content=Steak. | lastedit=2025-02-02}}
+"""
+
+
+def test_venues_near_the_sights_are_open_on_that_weekday():
+    listings = venues.read_listings("Testville", LISTINGS)
+    museum = listings[0]
+    assert (museum["price"], museum["about"], museum["also"]) == ("12", "Old Roman things.", ["Museo Civico"])
+    sights = [{"day": 1, "name": "Museo Civico", "lat": 10.0, "lon": 20.0}]
+
+    def offered(start):
+        day = venues.for_days(listings, sights, start)[0]
+        return [place["name"] for place in day["places_to_eat"]], [sight["closed"] for sight in day["opening_hours"]]
+
+    assert offered(date(2027, 1, 25)) == (["Osteria Due", "Old Place"], [True])  # a Monday
+    assert offered(date(2027, 1, 26)) == (["Trattoria Uno", "Osteria Due", "Old Place"], [False])
+    assert offered(None) == (["Trattoria Uno", "Osteria Due", "Old Place"], [False])
+
+
+@pytest.mark.parametrize("hours, closed", [
+    ("Tue-Sun 10:00-12:30, 13:00-17:00", {0}),
+    ("Lunch and dinner. Closed Mondays", {0}),
+    ("Thu-Mon 10:00-13:00 and 15:00-18:00, Tue Wed closed", {1, 2}),
+    ("Mon-Fri 10:00-16:30; closed Sat Sun & holidays", {5, 6}),
+    ("Sun - Thu 9-18, Fri 9-14", {5}),
+    ("Tue-Sun 09:30-17:00 year round; Mar-Dec: Fri to 20:00; Mar-Aug: Sat Sun to 18:00", {0}),
+    ("M-F 11:15-15:00 (lunch), 17:30-21:00 (dinner)", {5, 6}),
+    ("Mon-Sat 09:00-17:00, Sun 09:00-13:00 (last entrance 30 min before closing)", set()),
+    # Not clear enough to say that somebody would stand in front of a closed door:
+    ("09:00 until one hour before sunset, and 09:00 to 14:00 on Mondays", set()),
+    ("08:00-12:00, 15:30-19:00, closed Thu afternoon", set()),
+    ("12:00-14:00, closed the third Tue of each month", set()),
+    ("Feb-Dec: Wed-Mon 09:00-12:00", set()),
+    ("by appointment only", set()),
+    ("", set()),
+])
+def test_opening_hours_as_people_write_them(hours, closed):
+    assert {day for day in range(7) if venues.is_closed(hours, day)} == closed
+
+
+GOOD_PLAN = """# Trip
+
+Overview.
+
+## Day 1: Museum
+- **Sabah:** Müze.
+- **Öğleden sonra:** Yürüyüş.
+- **Akşam:** Trattoria Uno'da makarna.
+
+## Bütçe
+| Kategori | Tutar |
+|---|---|
+| Ulaşım | 300 EUR |
+| Yeme-İçme | 1.200 EUR |
+| **Toplam** | **1.500 EUR** |
+| **Kalan** | **-100 EUR** |
+"""
+
+
+def _tool(name, result):
+    return ToolMessage(json.dumps(result), name=name, tool_call_id="x")
+
+
+def _facts(closed=False, not_found=()):
+    return [
+        HumanMessage("Plan it"),
+        _tool("calculate_travel_budget", {"currency": "EUR", "breakdown": {"transport": 300, "food": 1200},
+                                          "estimated_total": 1500, "remaining_budget": -100}),
+        _tool("locate_places", {"found": [{"day": 1, "name": "City Museum"}], "not_found": list(not_found)}),
+        _tool("find_venues", {"days": [{
+            "day": 1, "weekday": "Monday",
+            "opening_hours": [{"name": "City Museum", "hours": "Tue-Sun", "closed": closed}],
+            "places_to_eat": [{"name": "Restaurant Trattoria Uno", "near": "City Museum", "walk_minutes": 2, "page": "Testville/Centre"}],
+        }]}),
+    ]
+
+
+def test_plan_check_finds_what_is_wrong():
+    assert find_problems(GOOD_PLAN, _facts(), 1) == []
+
+    def one(plan=GOOD_PLAN, messages=None, days=1):
+        problems = find_problems(plan, messages or _facts(), days)
+        assert len(problems) == 1, problems
+        return problems[0]
+
+    assert "Day 1 names no real place to eat" in one(GOOD_PLAN.replace("Trattoria Uno'da makarna", "yerel bir restoranda yemek"))
+    assert "budget table does not match" in one(GOOD_PLAN.replace("1.500", "1.400"))
+    assert "two-column table" in one(GOOD_PLAN.split("## Bütçe")[0])
+    assert "exactly three bullets" in one(GOOD_PLAN.replace("- **Öğleden sonra:** Yürüyüş.\n", ""))
+    assert "each of the 2 days" in one(days=2)
+    assert "City Museum is closed then" in one(messages=_facts(closed=True))
+    assert "No source knows Beer Museum" in one(messages=_facts(not_found=["Beer Museum"]))
+    # A place from the guide's part about food will do as well, a sight or another part of it won't.
+    guide = _tool("search_travel_guide", {"passages": ["X > Eat\nCasa Tre, fish.", "X > See\nBig Tower and City Museum"]})
+    for name, count in (("Casa Tre", 0), ("Big Tower", 1), ("City Museum", 1)):
+        assert len(find_problems(GOOD_PLAN.replace("Trattoria Uno", f"**{name}**"), [*_facts(), guide], 1)) == count
+    # A change asked for by the traveler may leave the restaurants out, and an older request's look-ups don't count.
+    assert find_problems(GOOD_PLAN.replace("Trattoria Uno'da makarna", "Serbest"), _facts()) == []
+    assert find_problems(GOOD_PLAN, [*_facts(closed=True, not_found=["X"]), HumanMessage("change")]) == []
+    assert find_problems("UNKNOWN_DESTINATION", [], 3) == []
+
+
+def _checked_run(replies, problems_of):
+    seen, events = [], []
+
+    class FakeLLM:
+        async def ainvoke(self, messages):
+            seen.append(messages)
+            reply = replies.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return AIMessage(content=reply)
+
+    graph = agent._build_graph(FakeLLM(), None, lambda kind, detail: events.append(detail),
+                               lambda plan, messages: problems_of[plan]).compile()
+    state = asyncio.run(graph.ainvoke({"messages": [HumanMessage("plan")], "steps": [], "fixed_args": {}, "draft": None}))
+    return agent._final_plan(state), len(seen), events, state
+
+
+def test_a_plan_with_problems_is_corrected_once(monkeypatch):
+    found = {"good": [], "bad": ["no lunch"], "still bad": ["no dinner"], "worse": ["no lunch", "no days"]}
+    assert _checked_run(["good"], found)[:2] == ("good", 1)
+    plan, calls, events, state = _checked_run(["bad", "good"], found)
+    assert (plan, calls) == ("good", 2)
+    assert [event for event in events if event] == ["check", "fix", "check"]
+    assert "no lunch" in state["messages"][2].content
+    assert _checked_run(["bad", "still bad"], found)[:2] == ("still bad", 2)
+    assert _checked_run(["bad", "worse"], found)[:2] == ("bad", 2)
+    # Out of quota during the correction: the traveler still gets the first plan.
+    monkeypatch.setattr(agent, "MAX_LLM_ATTEMPTS", 1)
+    assert _checked_run(["bad", RuntimeError("429")], found)[0] == "bad"
+
+
+def test_the_check_does_not_start_a_new_request_for_the_map():
+    first = _tool("locate_places", {"found": [{"day": 1, "name": "A"}, {"day": 2, "name": "B"}], "not_found": ["C"]})
+    again = _tool("locate_places", {"found": [{"day": 2, "name": "D"}], "not_found": []})
+    places = agent._located_places([HumanMessage("plan"), first, HumanMessage("problems", name=agent.CHECK), again])
+    assert [place["name"] for place in places] == ["A", "B", "D"]
+
+
+def test_pages_of_the_places_to_eat_are_credited():
+    plan = agent._with_source(GOOD_PLAN, _facts(), "tr")
+    assert plan.endswith("- [Wikivoyage: Testville/Centre](https://en.wikivoyage.org/wiki/Testville/Centre) (CC BY-SA 4.0)")
+
+
+def test_a_wrong_title_is_only_replaced_by_one_with_all_its_words(monkeypatch):
+    def fake_get(url, params=None, timeout=None, headers=None):
+        return _FakeHttpResponse({"query": {"pages": [
+            {"title": "Beer in Prague", "index": 1, "coordinates": [{"lat": 1, "lon": 1}]},
+            {"title": "Prague astronomical clock", "index": 2, "coordinates": [{"lat": 50.1, "lon": 14.4}]},
+        ]}})
+
+    monkeypatch.setattr(mcp_server.requests, "get", fake_get)
+    assert mcp_server._search_wikipedia("Astronomical Clock", "Prague") == ("Prague astronomical clock", (50.1, 14.4))
+    assert mcp_server._search_wikipedia("Prague Beer Museum", "Prague") is None

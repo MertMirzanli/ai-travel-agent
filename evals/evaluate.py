@@ -22,6 +22,7 @@ from langchain_google_genai import ChatGoogleGenerativeAI  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
 import agent  # noqa: E402
+from plan_check import find_problems  # noqa: E402
 from plan_view import split_plan  # noqa: E402
 
 JUDGE_MODEL = "gemini-4-hydrogen"  # not a model that writes the plans
@@ -75,12 +76,13 @@ def check(messages: list, plan: str, trip: tuple) -> dict[str, bool]:
     return {
         "every tool used, budget once": calls.count("calculate_travel_budget") == 1 and set(calls) == {
             "calculate_travel_budget", "get_climate_normals", "get_exchange_rate", "locate_places",
-            "search_travel_guide"},
+            "search_travel_guide", "find_venues"},
         "number of days": len(split_plan(plan).days) == days,
         "three parts a day": all(all(f"**{part}" in body for part in parts) for _, _, body in split_plan(plan).days),
         "total from the tool": budget is not None and str(round(budget)) in digits,
         "sights of a day close together": "too_far_apart" not in [m for m in messages if getattr(m, "name", "") == "locate_places"][-1].content,
         "guide credited": "wikivoyage.org" in plan,
+        "nothing left to correct": not find_problems(plan, messages, days),
     }
 
 

@@ -5,6 +5,8 @@ import requests
 from mcp.server import MCPServer
 
 import travel_guide
+import venues
+from venues import distance_km as _distance_km
 
 mcp = MCPServer("travel-budget")
 
@@ -18,6 +20,7 @@ WIKIPEDIA_HEADERS = {
     "User-Agent": "AITravelAgent/1.0 (https://ai-travel-agent-uvzappfqwuehunrwwa6mtma.streamlit.app/) python-requests"
 }
 MAX_PLACES = 60
+MAX_SEARCHES = 6
 WIKIPEDIA_BATCH = 50
 MAX_KM_FROM_CITY = 150
 MAX_KM_BETWEEN_SIGHTS = 40  # of one day
@@ -224,13 +227,6 @@ def get_climate_normals(destination: str, month: int) -> dict:
     }
 
 
-def _distance_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    a = (math.sin((p2 - p1) / 2) ** 2
-         + math.cos(p1) * math.cos(p2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2)
-    return 6371 * 2 * math.asin(math.sqrt(a))
-
-
 def _wikipedia_coordinates(titles: list[str]) -> dict[str, tuple[float, float]]:
     """Coordinates of all the given articles in one request, keyed by the
     title as it was asked for (Wikipedia may normalize or redirect it)."""
@@ -259,6 +255,64 @@ def _wikipedia_coordinates(titles: list[str]) -> dict[str, tuple[float, float]]:
     return result
 
 
+def _search_wikipedia(name: str, city: str) -> tuple[str, tuple[float, float] | None] | None:
+    """The article a slightly wrong title means, such as "Astronomical Clock" in Prague. All words
+    of the name have to be in the title, so that no other place is taken for it. Its coordinates are
+    None when the article has none."""
+    query = requests.get(WIKIPEDIA_API, params={
+        "action": "query", "format": "json", "formatversion": 2, "generator": "search", "gsrsearch": f"{name} {city}",
+        "gsrlimit": 5, "prop": "coordinates", "colimit": "max",
+    }, headers=WIKIPEDIA_HEADERS, timeout=8)
+    query.raise_for_status()
+    words = set(venues.plain(name).split()) - set(venues.plain(city).split()) - {"the", "of"}
+    pages = sorted(query.json().get("query", {}).get("pages", []), key=lambda page: page["index"])
+    matches = [page for page in pages if words and words <= set(venues.plain(page["title"]).split())]
+    if not matches:
+        return None
+    page = next((page for page in matches if page.get("coordinates")), matches[0])
+    spot = page.get("coordinates")
+    return page["title"], (spot[0]["lat"], spot[0]["lon"]) if spot else None
+
+
+def _guide(destination: str) -> dict:
+    try:
+        return venues.load(destination, WIKIPEDIA_HEADERS)
+    except (venues.NoGuide, requests.RequestException, KeyError, ValueError, OSError):
+        return {"listings": [], "text": ""}
+
+
+def _locate(destination: str, city: dict, names: list[str]) -> dict[str, tuple[str, tuple[float, float] | None]]:
+    """Name and coordinates per name asked for: the article of that title, else the place of that
+    name in the travel guide, else the closest title Wikipedia's search finds. The coordinates are
+    None for a place that exists but has none; a name nobody knows is left out."""
+    located = {}
+    for start in range(0, len(names), WIKIPEDIA_BATCH):
+        batch = _wikipedia_coordinates(names[start:start + WIKIPEDIA_BATCH])
+        located |= {name: (name, spot) for name, spot in batch.items() if _near(city, spot)}
+    missing = list(dict.fromkeys(name for name in names if name not in located))
+    guide = _guide(destination) if missing else {}
+    for name in missing[:MAX_SEARCHES]:
+        listing = venues.find(guide["listings"], name)
+        if listing and "lat" in listing:
+            spot = name, (listing["lat"], listing["lon"])
+        else:
+            try:
+                spot = _search_wikipedia(name, city.get("name", destination))
+            except (requests.RequestException, KeyError, ValueError):
+                spot = None
+        if spot and spot[1] and _near(city, spot[1]):
+            located[name] = spot
+        elif (spot and not spot[1]) or f" {venues.plain(name)} " in f" {guide['text']} ":
+            located[name] = name, None
+    return located
+
+
+def _near(city: dict, spot: tuple[float, float]) -> bool:
+    is_city = str(city.get("feature_code", "PPL")).startswith("PPL")
+    limit_km = MAX_KM_FROM_CITY if is_city else MAX_KM_FROM_REGION
+    return _distance_km(city["latitude"], city["longitude"], *spot) <= limit_km
+
+
 @mcp.tool()
 def locate_places(destination: str, places: list[str], days: list[int]) -> dict:
     """Find real map coordinates for the main sights in the itinerary, so the
@@ -274,22 +328,18 @@ def locate_places(destination: str, places: list[str], days: list[int]) -> dict:
         city = _geocode(destination)
         if city is None:
             return {"error": f"Could not find coordinates for '{destination}'."}
-        located = {}
-        for start in range(0, len(wanted), WIKIPEDIA_BATCH):
-            located |= _wikipedia_coordinates([name for name, _ in wanted[start:start + WIKIPEDIA_BATCH]])
+        located = _locate(destination, city, [name for name, _ in wanted])
     except (requests.RequestException, KeyError, ValueError) as exc:
         return {"error": f"Could not look up the places: {exc}"}
 
-    is_city = str(city.get("feature_code", "PPL")).startswith("PPL")
-    limit_km = MAX_KM_FROM_CITY if is_city else MAX_KM_FROM_REGION
-    found, not_found = [], []
+    found, not_found, unplaced = [], [], []
     for name, day in wanted:
-        spot = located.get(name)
-        if spot and _distance_km(city["latitude"], city["longitude"], *spot) <= limit_km:
-            found.append({"day": day, "name": name, "lat": round(spot[0], 5), "lon": round(spot[1], 5)})
+        title, spot = located.get(name, (name, None))
+        if spot:
+            found.append({"day": day, "name": title, "lat": round(spot[0], 5), "lon": round(spot[1], 5)})
         else:
-            not_found.append(name)
-    result = {"found": found, "not_found": not_found}
+            (unplaced if name in located else not_found).append(name)
+    result = {"found": found, "not_found": not_found, **({"exists_but_not_on_the_map": unplaced} if unplaced else {})}
     too_far = [
         f"Day {a['day']}: {a['name']} and {b['name']} are {round(km)} km apart"
         for i, a in enumerate(found) for b in found[i + 1:]
@@ -298,6 +348,37 @@ def locate_places(destination: str, places: list[str], days: list[int]) -> dict:
     ]
     if too_far:
         result["too_far_apart"] = too_far
+    return result
+
+
+@mcp.tool()
+def find_venues(destination: str, places: list[str], days: list[int], start_date: str | None = None) -> dict:
+    """Find real places to eat within walking distance of each day's sights, and
+    what is known about the opening hours of the sights on that day of the week.
+    Pass the same `destination`, `places` and `days` as to locate_places. Leave
+    `start_date` out; the app fills it in."""
+    if not places or len(places) != len(days):
+        return {"error": "places and days must be non-empty lists of the same length."}
+    wanted = [(name.replace("|", " ").strip(), day) for name, day in zip(places, days)][:MAX_PLACES]
+    try:
+        start = datetime.date.fromisoformat(start_date) if start_date else None
+        listings = venues.load(destination, WIKIPEDIA_HEADERS)["listings"]
+        city = _geocode(destination)
+        if city is None:
+            return {"error": f"Could not find coordinates for '{destination}'."}
+        located = _locate(destination, city, [name for name, _ in wanted])
+    except venues.NoGuide:
+        return {"error": f"There is no guide for '{destination}'."}
+    except (requests.RequestException, KeyError, ValueError, OSError) as exc:
+        return {"error": f"Could not look up places to eat: {type(exc).__name__}"}
+    sights = [{"day": day, "name": located[name][0], "lat": located[name][1][0], "lon": located[name][1][1]}
+              for name, day in wanted if located.get(name, (name, None))[1]]
+    result = {"days": venues.for_days(listings, sights, start)}
+    if any(sight["closed"] for day in result["days"] for sight in day["opening_hours"]):
+        result["what_to_do"] = (
+            "Some sights are closed on their day. Swap them with sights of another day or replace them, and call "
+            "locate_places and find_venues once more with the sights of every day before you write the plan."
+        )
     return result
 
 
