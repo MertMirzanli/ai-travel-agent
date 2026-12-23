@@ -7,6 +7,7 @@ machine without Gemini access).
 Run with:
     pytest
 """
+import asyncio
 import json
 import os
 import sys
@@ -685,8 +686,8 @@ def test_locate_places_drops_results_far_from_the_destination(monkeypatch):
 
 
 def _fake_turn(plan):
-    async def run(thread_id, model, messages, on_event=None):
-        run.messages = messages
+    async def run(thread_id, model, messages, on_event=None, trip_args=None):
+        run.messages, run.trip_args = messages, trip_args
         return {"messages": [*messages, agent.AIMessage(content=plan)], "steps": []}
     return run
 
@@ -710,10 +711,32 @@ def test_refining_a_saved_trip_rebuilds_the_conversation_and_saves(fake_supabase
 
 def test_planning_without_an_account_stores_nothing(fake_supabase, monkeypatch):
     monkeypatch.setenv("GOOGLE_API_KEY", "test")
-    monkeypatch.setattr(agent, "_run_agent_turn", _fake_turn(PLAN))
-    result = agent.generate_travel_plan("Lisbon", 2, 600, [], "Budget", origin="Istanbul")
+    turn = _fake_turn(PLAN)
+    monkeypatch.setattr(agent, "_run_agent_turn", turn)
+    result = agent.generate_travel_plan("Lisbon", 2, 600, [], "Budget", origin="Istanbul", travelers=3)
+    assert turn.trip_args == {"days": 2, "travelers": 3, "total_budget": 600, "budget_currency": "EUR"}
     assert (result.plan, result.saved) == (PLAN, False)
     assert fake_supabase.table("trips").select("*").execute().data == []
+
+
+def test_budget_uses_the_days_from_the_form_not_from_the_model():
+    call = {"name": "calculate_travel_budget", "id": "1", "args": {"days": 3, "travelers": 4, "room_per_night": 2500}}
+    used = []
+
+    class FakeLLM:
+        replies = [AIMessage(content="", tool_calls=[call]), AIMessage(content="plan")]
+
+        async def ainvoke(self, messages):
+            return self.replies.pop(0)
+
+    class FakeTool:
+        async def ainvoke(self, args):
+            used.append(args)
+            return "{}"
+
+    graph = agent._build_graph(FakeLLM(), {"calculate_travel_budget": FakeTool()}).compile()
+    asyncio.run(graph.ainvoke({"messages": [("user", "4 days")], "steps": [], "trip_args": {"days": 4}}))
+    assert used == [{"days": 4, "travelers": 4, "room_per_night": 2500}]
 
 
 @pytest.mark.skipif(not os.getenv("GOOGLE_API_KEY"), reason="requires a real GOOGLE_API_KEY")
