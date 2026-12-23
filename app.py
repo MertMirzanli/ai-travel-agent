@@ -123,6 +123,7 @@ def show_error(key: str, exc: Exception) -> None:
 
 def go(page: str, destination: str | None = None, filled: dict | None = None) -> None:
     state.filled = filled
+    state.link_failed = False
     state.page = page
     state.selected_destination = destination
     state.scroll_top = True
@@ -1252,7 +1253,7 @@ if "started" not in state:
 
 navigation()
 page_effects()
-if state.pop("link_failed", False):
+if state.get("link_failed"):  # stays until the visitor goes on, the page redraws itself at the start
     with st.container(key="notice"):
         st.warning(t("shared_missing"))
 if state.page == "plan" and state.trip:
