@@ -128,6 +128,7 @@ def _get_checkpointer(thread_id: str) -> MemorySaver:
 class AgentState(TypedDict):
     messages: Annotated[list[AnyMessage], add_messages]
     steps: Annotated[list[dict], lambda left, right: left + right]
+    trip_args: dict  # budget arguments taken from the form instead of the model
 
 
 class UnknownDestination(ValueError):
@@ -242,10 +243,13 @@ def _build_graph(llm_with_tools, tools_by_name: dict, on_event: EventCallback = 
             if tool is None:
                 raise RuntimeError(f"Unexpected tool: {call['name']}")
             logger.info("Agent tool called (via MCP): %s", call["name"])
-            logger.info("Tool args: %s", call["args"])
+            args = call["args"]
+            if call["name"] == "calculate_travel_budget":
+                args = {**args, **state["trip_args"]}
+            logger.info("Tool args: %s", args)
             on_event("tool", call["name"])
             t0 = time.monotonic()
-            result = await tool.ainvoke(call["args"])
+            result = await tool.ainvoke(args)
             elapsed = round(time.monotonic() - t0, 2)
             logger.info("Tool result: %s", result)
             tool_messages.append(ToolMessage(
@@ -256,7 +260,7 @@ def _build_graph(llm_with_tools, tools_by_name: dict, on_event: EventCallback = 
             steps.append({
                 "node": "tool",
                 "title": f"Ran {call['name']}",
-                "detail": f"args {json.dumps(call['args'], ensure_ascii=False)} → {_summarize_result(result)}",
+                "detail": f"args {json.dumps(args, ensure_ascii=False)} → {_summarize_result(result)}",
                 "elapsed_s": elapsed,
             })
         return {"messages": tool_messages, "steps": steps}
@@ -304,7 +308,7 @@ def _extract_places(messages: list) -> list[dict] | None:
 
 
 async def _run_agent_turn(thread_id: str, model: str, new_messages: list,
-                          on_event: EventCallback = _ignore_event) -> dict:
+                          on_event: EventCallback = _ignore_event, trip_args: dict | None = None) -> dict:
     """Runs one turn of the agent graph for this thread. The checkpointer is
     reused across calls for the same thread_id, so new_messages are appended
     to that thread's existing conversation (if any) rather than replacing it."""
@@ -323,7 +327,7 @@ async def _run_agent_turn(thread_id: str, model: str, new_messages: list,
             config = {"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
 
             try:
-                return await compiled.ainvoke({"messages": new_messages, "steps": []}, config=config)
+                return await compiled.ainvoke({"messages": new_messages, "steps": [], "trip_args": trip_args or {}}, config=config)
             except Exception as exc:
                 logger.error("Agent graph run failed: %s", exc)
                 # A half-finished turn would break the next one, so start clean.
@@ -394,6 +398,7 @@ def generate_travel_plan(destination: str, days: int, budget: float,
     state = asyncio.run(_run_agent_turn(
         thread_id or str(uuid.uuid4()), model,
         [_system_message(language, past_trips), _request_message(trip)], on_event,
+        {"days": days, "travelers": travelers, "total_budget": budget, "budget_currency": currency},
     ))
     plan = _final_plan(state)
     if "UNKNOWN_DESTINATION" in plan:
