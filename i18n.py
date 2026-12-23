@@ -92,6 +92,7 @@ STRINGS: dict[str, tuple[str, str]] = {
     "step_next": ("Working with the results", "Gelen sonuçlarla devam ediyor"),
     "step_get_exchange_rate": ("Getting the latest exchange rate", "Güncel döviz kurunu alıyor"),
     "step_get_climate_normals": ("Checking past weather records", "Geçmiş hava kayıtlarına bakıyor"),
+    "step_search_travel_guide": ("Reading the travel guide", "Gezi rehberine bakıyor"),
     "step_locate_places": ("Finding the sights on the map", "Gezilecek yerleri haritada buluyor"),
     "step_calculate_travel_budget": ("Adding up the budget", "Bütçeyi topluyor"),
     "step_retry": ("Gemini didn't respond, trying again ({detail}/3)", "Gemini yanıt vermedi, tekrar deniyor ({detail}/3)"),

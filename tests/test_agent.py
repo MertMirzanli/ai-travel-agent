@@ -7,6 +7,7 @@ machine without Gemini access).
 Run with:
     pytest
 """
+import datetime
 import asyncio
 import json
 import os
@@ -14,7 +15,9 @@ import sys
 from datetime import date, timedelta
 
 import pytest
-from langchain_core.messages import AIMessage
+import requests
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from mcp.types import CallToolResult, TextContent
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -30,6 +33,8 @@ from sharing import read_share_token, share_token
 from pdf_export import plan_to_pdf
 import opinions
 import photos
+import ticket_prices
+import travel_guide
 from plan_view import day_slots, localize_plan, read_budget, return_date, split_plan, split_sections, split_title
 from trip_book import book_pages
 
@@ -686,8 +691,8 @@ def test_locate_places_drops_results_far_from_the_destination(monkeypatch):
 
 
 def _fake_turn(plan):
-    async def run(thread_id, model, messages, on_event=None, trip_args=None):
-        run.messages, run.trip_args = messages, trip_args
+    async def run(thread_id, messages, on_event=None, fixed_args=None):
+        run.messages, run.fixed_args = messages, fixed_args
         return {"messages": [*messages, agent.AIMessage(content=plan)], "steps": []}
     return run
 
@@ -714,7 +719,9 @@ def test_planning_without_an_account_stores_nothing(fake_supabase, monkeypatch):
     turn = _fake_turn(PLAN)
     monkeypatch.setattr(agent, "_run_agent_turn", turn)
     result = agent.generate_travel_plan("Lisbon", 2, 600, [], "Budget", origin="Istanbul", travelers=3)
-    assert turn.trip_args == {"days": 2, "travelers": 3, "total_budget": 600, "budget_currency": "EUR"}
+    assert turn.fixed_args["calculate_travel_budget"] == {
+        "days": 2, "travelers": 3, "total_budget": 600, "budget_currency": "EUR",
+    }
     assert (result.plan, result.saved) == (PLAN, False)
     assert fake_supabase.table("trips").select("*").execute().data == []
 
@@ -729,14 +736,158 @@ def test_budget_uses_the_days_from_the_form_not_from_the_model():
         async def ainvoke(self, messages):
             return self.replies.pop(0)
 
-    class FakeTool:
-        async def ainvoke(self, args):
-            used.append(args)
-            return "{}"
+    async def call_tool(name, args):
+        used.append(args)
+        return CallToolResult(content=[TextContent(type="text", text="{}")])
 
-    graph = agent._build_graph(FakeLLM(), {"calculate_travel_budget": FakeTool()}).compile()
-    asyncio.run(graph.ainvoke({"messages": [("user", "4 days")], "steps": [], "trip_args": {"days": 4}}))
+    graph = agent._build_graph(FakeLLM(), call_tool).compile()
+    asyncio.run(graph.ainvoke({"messages": [("user", "4 days")], "steps": [], "fixed_args": {"calculate_travel_budget": {"days": 4}}}))
     assert used == [{"days": 4, "travelers": 4, "room_per_night": 2500}]
+
+
+GUIDE = """Intro.
+== Get in ==
+By plane.
+== Eat ==
+=== Budget ===
+Trattoria Uno, Via Roma 1. Cheap pasta.
+=== Splurge ===
+Ristorante Due. Expensive.
+== Drink ==
+Bar Tre. Wine.
+"""
+
+
+def test_sights_of_one_day_that_are_far_apart_are_reported(monkeypatch):
+    spots = {"Termessos": (36.98, 30.46), "Köprülü Canyon": (37.19, 31.18), "Hadrian's Gate": (36.885, 30.708)}
+    monkeypatch.setattr(mcp_server, "_geocode", lambda name: {"latitude": 36.9, "longitude": 30.7, "feature_code": "PPL"})
+    monkeypatch.setattr(mcp_server, "_wikipedia_coordinates", lambda titles: {name: spots[name] for name in titles})
+    result = mcp_server.locate_places("Antalya", list(spots), [3, 3, 1])
+    assert result["too_far_apart"] == ["Day 3: Termessos and Köprülü Canyon are 68 km apart"]
+    assert "too_far_apart" not in mcp_server.locate_places("Antalya", list(spots), [2, 3, 1])
+
+
+def test_guide_passages_carry_their_headings_and_skip_travel_to_the_city():
+    assert travel_guide.split_passages("Rome", GUIDE) == [
+        "Rome > Eat > Budget\nTrattoria Uno, Via Roma 1. Cheap pasta.",
+        "Rome > Eat > Splurge\nRistorante Due. Expensive.",
+        "Rome > Drink\nBar Tre. Wine.",
+    ]
+
+
+def test_guide_search_finds_the_closest_passages_and_stories_and_embeds_a_guide_once(monkeypatch, tmp_path):
+    embedded = []
+
+    def fake_embed(texts):
+        embedded.append(len(texts))
+        return [[text.lower().count("cheap") + 0.01, text.lower().count("wine") + 0.01] for text in texts]
+
+    monkeypatch.setattr(travel_guide, "CACHE_DIR", tmp_path / "guides")
+    monkeypatch.setattr(travel_guide, "PASSAGES_PER_QUERY", 1)
+    monkeypatch.setattr(travel_guide, "embed", fake_embed)
+    monkeypatch.setattr(travel_guide.requests, "get", lambda *a, **k: _FakeHttpResponse(
+        {"query": {"pages": [{"title": "Rome", "extract": GUIDE}]}}))
+    found = mcp_server.search_travel_guide("Rome, Italy", ["cheap food"])
+    assert found["passages"] == ["Rome > Eat > Budget\nTrattoria Uno, Via Roma 1. Cheap pasta."]
+    assert found["url"] == "https://en.wikivoyage.org/wiki/Rome"
+    found = mcp_server.search_travel_guide("Rome", ["wine"], ["Wine wine at Bar Quattro, not cheap"])
+    assert "Bar Tre" in found["passages"][0]
+    assert found["traveler_stories"] == ["Wine wine at Bar Quattro, not cheap"]
+    assert embedded == [3, 1, 2]
+
+
+def test_guide_search_reports_a_missing_guide(monkeypatch, tmp_path):
+    monkeypatch.setattr(travel_guide, "CACHE_DIR", tmp_path / "guides")
+    monkeypatch.setattr(travel_guide.requests, "get", lambda *a, **k: _FakeHttpResponse(
+        {"query": {"pages": [{"title": "Xyz", "missing": True}]}}))
+    assert "error" in mcp_server.search_travel_guide("Xyz", ["food"])
+
+
+def test_the_guide_is_credited_once_also_after_a_change():
+    message = ToolMessage(content=json.dumps({"guide": "Rome", "url": "https://x/Rome"}), tool_call_id="1",
+                          name="search_travel_guide")
+    plan = agent._with_source(PLAN, [message], "tr")
+    assert plan.endswith("## Kaynaklar\n- [Wikivoyage: Rome](https://x/Rome) (CC BY-SA 4.0)")
+    assert agent._with_source(plan, [], "tr", plan) == plan
+    assert agent._with_source(PLAN, [], "tr", plan).count("Kaynaklar") == 1
+    assert "Kaynaklar" not in agent._with_source(PLAN, [], "tr")
+
+
+def test_guide_search_falls_back_to_words_and_does_not_keep_a_guide_without_vectors(monkeypatch, tmp_path):
+    def no_quota(texts):
+        raise requests.HTTPError("429")
+
+    monkeypatch.setattr(travel_guide, "CACHE_DIR", tmp_path / "guides")
+    monkeypatch.setattr(travel_guide, "PASSAGES_PER_QUERY", 1)
+    monkeypatch.setattr(travel_guide, "embed", no_quota)
+    monkeypatch.setattr(travel_guide.requests, "get", lambda *a, **k: _FakeHttpResponse(
+        {"query": {"pages": [{"title": "Rome", "extract": GUIDE}]}}))
+    assert "Trattoria Uno" in mcp_server.search_travel_guide("Rome", ["cheap pasta"])["passages"][0]
+    assert not (tmp_path / "guides").exists()
+
+
+def test_a_long_guide_is_joined_into_few_enough_passages(monkeypatch):
+    monkeypatch.setattr(travel_guide, "MAX_PASSAGES", 2)
+    passages = travel_guide.split_passages("Rome", GUIDE)
+    assert len(passages) == 2 and "Bar Tre" in passages[1]
+
+
+def _ticket_api(monkeypatch, tickets):
+    asked = []
+
+    def get(url, params, **kwargs):
+        if url == ticket_prices.CITY_API:
+            return _FakeHttpResponse([{"code": {"Istanbul": "IST", "Rome": "ROM"}[params["term"]]}])
+        asked.append(params["departure_at"])
+        return _FakeHttpResponse({"currency": "eur", "data": tickets(params["departure_at"])})
+
+    monkeypatch.setenv("TRAVELPAYOUTS_TOKEN", "test")
+    monkeypatch.delenv("TRAVELPAYOUTS_MARKER", raising=False)
+    monkeypatch.setattr(ticket_prices.requests, "get", get)
+    return asked
+
+
+TRIP_DATES = (datetime.date(2027, 4, 16), datetime.date(2027, 4, 18))
+
+
+def test_ticket_price_falls_back_to_the_same_month(monkeypatch):
+    found = {"price": 143.6, "link": "/search/x?t=1", "departure_at": "2027-04-09T08:00:00+03:00",
+             "return_at": "2027-04-12T08:00:00+03:00"}
+    asked = _ticket_api(monkeypatch, lambda when: [found] if when == "2027-04" else [])
+    ticket = ticket_prices.cheapest_return("Istanbul", "Rome, Italy", *TRIP_DATES, "EUR")
+    assert asked == ["2027-04-16", "2027-04"]
+    assert ticket == {"price": 144, "currency": "EUR", "url": "https://www.aviasales.com/search/x?t=1",
+                      "depart": "2027-04-09", "return": "2027-04-12"}
+
+
+def test_no_ticket_price_without_a_token_or_a_flight(monkeypatch):
+    _ticket_api(monkeypatch, lambda when: [])
+    assert ticket_prices.cheapest_return("Istanbul", "Rome", *TRIP_DATES, "EUR") is None
+    assert ticket_prices.cheapest_return("Rome", "Rome", *TRIP_DATES, "EUR") is None
+    monkeypatch.delenv("TRAVELPAYOUTS_TOKEN")
+    assert ticket_prices.cheapest_return("Istanbul", "Rome", *TRIP_DATES, "EUR") is None
+
+
+def test_the_ticket_is_only_credited_when_the_budget_used_it():
+    ticket = {"price": 144, "currency": "EUR", "url": "https://x", "depart": "2027-04-09", "return": "2027-04-12"}
+    used = lambda price: [AIMessage(content="", tool_calls=[{
+        "name": "calculate_travel_budget", "args": {"return_ticket_per_person": price}, "id": "1"}])]
+    assert "144 EUR" in agent._with_source(PLAN, used(144.0), "en", ticket=ticket)
+    assert agent._with_source(PLAN, used(90), "en", ticket=ticket) == PLAN
+
+
+def test_a_change_after_a_restart_continues_the_stored_conversation(monkeypatch):
+    stored = [HumanMessage(content="old request"), AIMessage(content=PLAN)]
+    monkeypatch.setattr(agent, "load_messages", lambda trip_id, user_id: stored if user_id == "u1" else [])
+    trip = {"id": "t1"}
+    assert agent._stored_conversation(trip, "u1") == stored
+    assert agent._stored_conversation(trip, "") == []
+
+    def no_table(*args):
+        raise RuntimeError("relation does not exist")
+
+    monkeypatch.setattr(agent, "load_messages", no_table)
+    assert agent._stored_conversation(trip, "u1") == []
 
 
 @pytest.mark.skipif(not os.getenv("GOOGLE_API_KEY"), reason="requires a real GOOGLE_API_KEY")

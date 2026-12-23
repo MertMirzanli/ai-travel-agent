@@ -1,6 +1,6 @@
 # AI Travel Planning Agent
 
-A Streamlit + Gemini + LangChain project for personalized travel itineraries
+A Streamlit + Gemini + LangGraph + MCP project for personalized travel itineraries
 and budget estimation.
 
 Built incrementally, sprint by sprint, by a 3-person team as part of an
@@ -19,16 +19,23 @@ product backlog behind every feature.
   instead of prices lowered to fit it. Destinations the agent does not
   recognize as a real place are refused.
 - A real, live currency conversion tool (`get_exchange_rate`) that the agent
-  calls on its own judgment — only when the destination's local currency
-  differs from the traveler's budget currency — to quote the budget in
-  local money at today's actual rate.
+  calls to quote the budget in local money at today's actual rate.
 - A real historical-weather tool (`get_climate_normals`) that looks up the
   destination's actual average temperature and rainfall for the month of
   travel, from the last few complete years, so packing advice is grounded
   in real climate data instead of a guess. It's always presented as a
   historical average, never as a forecast for the traveler's exact dates.
 - A place lookup tool (`locate_places`) that gets the coordinates of the
-  main sights from Wikipedia, so the plan can be shown on a map.
+  main sights from Wikipedia, so the plan can be shown on a map. It also
+  reports sights of the same day that are more than 40 km apart, and the agent
+  moves them before it writes the plan.
+- Retrieval (RAG): `search_travel_guide` searches the destination's Wikivoyage
+  guide and the stories travelers left on the Destinations page by meaning, so
+  the plan can name real restaurants, markets and local advice. The guide is
+  credited under the plan.
+- Optional ticket prices: with a `TRAVELPAYOUTS_TOKEN`, the cheapest return
+  flight recently found on Aviasales goes into the budget instead of the
+  model's estimate, with a link to it.
 - Flight and hotel search links (Google Flights, Booking.com), pre-filled
   with the trip's origin, destination, dates and number of travelers.
 - Each day is shown as a card with a photo and a morning / afternoon / evening
@@ -90,21 +97,27 @@ reasoning is visible instead of opaque.
 Tools are not bound directly in-process. Instead:
 
 1. `agent.py` launches `mcp_server.py` as a subprocess (stdio transport) — a
-   small [FastMCP](https://pypi.org/project/mcp/) server that exposes
-   `calculate_travel_budget`, `get_exchange_rate`, `get_climate_normals` and
-   `locate_places` as MCP tools.
-2. It opens an MCP `ClientSession` to that subprocess and lists its tools
-   via `langchain-mcp-adapters`, turning them into LangChain-compatible
-   tools that the LangGraph `tools` node can call.
+   small [MCP](https://pypi.org/project/mcp/) server that exposes
+   `calculate_travel_budget`, `get_exchange_rate`, `get_climate_normals`,
+   `locate_places` and `search_travel_guide` as MCP tools.
+2. It opens an MCP `Client` to that subprocess, reads the tools' names,
+   descriptions and JSON schemas from it and binds them to Gemini. The
+   LangGraph `tools` node runs the requested tools through the same client,
+   all at the same time.
 
 This means the tools could be swapped for a remote MCP server, or reused by
 any other MCP-compatible client, without changing the agent's graph or
-prompting. Having several tools also means the model has real choices to
-make: `get_exchange_rate` is only called when the destination's local
-currency differs from the traveler's budget currency, and `get_climate_normals`
-is always called once (for the departure month) to ground packing advice in
-real data — the trace panel shows exactly when (and why) each decision
-happened.
+prompting. The trace panel shows every call with its arguments and result.
+
+**Retrieval**: `travel_guide.py` cuts a guide into passages, embeds them with
+`gemini-embedding-2` and keeps the vectors on disk for 30 days. A question gets
+the passages with the highest cosine similarity. The free tier embeds 100 texts
+a minute; when that runs out, the guide is searched by words instead.
+
+**Evaluation**: `python evals/evaluate.py` plans six trips with the real agent.
+Code checks the rules that can be checked (tools used, number of days, total
+copied from the tool, distances), and a second model grades route, fit, pace,
+grounding and language from 1 to 5 (LLM-as-a-judge).
 
 **Observability**: every graph step is logged and shown in the in-app trace
 panel (see Features). The app also supports [LangSmith](https://smith.langchain.com)
@@ -126,8 +139,9 @@ same value as `LANGCHAIN_ENDPOINT`.
   `thread_id`) and kept for as long as the app keeps running. This is what
   makes "refine this plan" work: a follow-up request continues the same
   thread instead of starting a blank conversation, so the agent only
-  changes what was asked and keeps the rest. If that conversation is gone
-  (an older trip, or the app restarted), it is rebuilt from the saved trip.
+  changes what was asked and keeps the rest. For a saved trip the conversation
+  is also stored in Supabase (`trip_conversations`), so it survives a restart.
+  If there is none (an older trip), it is rebuilt from the saved plan.
 - *Long-term (cross-session memory)*: `memory_store.py` persists every trip
   (destination, dates, budget, interests, style, and the full generated
   plan) to a **Supabase Postgres** database (table `trips`), not a local
@@ -137,9 +151,12 @@ same value as `LANGCHAIN_ENDPOINT`.
   the UI shows a note when it recognizes a returning traveler, and the My
   Trips page lists every saved trip with its itinerary.
 
-**Robustness**: Gemini calls are retried up to 3 times with exponential
-backoff before failing, since transient 429/503 errors are common on the
-free tier; the UI still surfaces a clear error if every attempt fails.
+**Robustness**: plans are written by `gemini-helium`. Its free tier allows 20
+requests a day (about 10 plans), so when it is out of quota or busy the same
+request goes to `gemini-3.5-flash-lite` instead. If both fail, the call is
+retried up to 3 times with exponential backoff before the UI shows an error.
+Days, travelers and budget reach the budget tool from the form, not from the
+model.
 
 **Accounts**: the app uses Streamlit's built-in `st.login()` / `st.user`
 (OIDC, via Google) instead of a custom password system. My Trips and
@@ -158,7 +175,7 @@ Cloud OAuth client configuration this requires.
 
 ## Setup (Windows PowerShell)
 
-1. Install Python 3.10+.
+1. Install Python 3.11+.
 2. Open a terminal in this folder.
 3. Create and activate a virtual environment:
 
@@ -205,6 +222,8 @@ Cloud OAuth client configuration this requires.
       **before** deploying this version, otherwise new trips cannot be saved.
       Then run `migrations/002_trip_opinions.sql`, which adds the table for the
       answers of friends. Without it that part stays hidden.
+      `migrations/003_trip_conversations.sql` adds the table that keeps the
+      agent's conversation about a saved trip.
    3. In Storage, create a **public** bucket named `destination-photos`
       (5 MB file size limit recommended, to match `MAX_PHOTO_BYTES`).
    4. In Project Settings → API Keys, copy the Project URL and the
@@ -233,7 +252,12 @@ Cloud OAuth client configuration this requires.
   the Supabase `destination_entries` table (text stories) and uploads
   photos to the `destination-photos` Supabase Storage bucket.
 - `mcp_server.py`: the MCP server exposing `calculate_travel_budget`,
-  `get_exchange_rate`, `get_climate_normals` and `locate_places`.
+  `get_exchange_rate`, `get_climate_normals`, `locate_places` and
+  `search_travel_guide`.
+- `travel_guide.py`: the retrieval behind `search_travel_guide`.
+- `ticket_prices.py`: looks up the cheapest return flight for the trip.
+- `conversations.py`: reads/writes the `trip_conversations` table.
+- `evals/evaluate.py`: evaluates the agent on six trips.
 - `sharing.py`: signs and checks the links of shared trips. The signature uses
   `SUPABASE_SERVICE_KEY`, so changing that key ends every link made before.
 - `opinions.py`: what friends think of a shared plan — reads/writes the
@@ -278,20 +302,18 @@ sites.
 ## Notes
 
 - Generated itinerary text and the budget breakdown are the model's own
-  estimates, not live or verified prices — only the Google Flights /
+  estimates, not live or verified prices, except a ticket price listed under
+  Sources, which was recently found on Aviasales. The Google Flights /
   Booking.com links show real, live results.
-- The Gemini model used is configurable via the `GEMINI_MODEL` environment
-  variable; Gemini API access may be subject to usage limits (the agent
-  retries transient failures automatically before giving up).
+- The Gemini models are set by `MODEL` and `BACKUP_MODEL` in `agent.py`.
 - The agent logs its graph steps, MCP tool calls and results via Python's
   `logging` module.
 - Trips, destination stories and photos are **not** stored on local disk —
   they live in a Supabase Postgres database and Storage bucket, so they
   survive app restarts and redeploys (unlike a plain local JSON file would
   on Streamlit Community Cloud's ephemeral filesystem).
-- Conversation memory for "refine this plan" lives in the app process's
-  memory only (not in Supabase); restarting the server starts every
-  session's conversation fresh, though past trips themselves are unaffected.
+- `search_travel_guide` sends the city name to Wikivoyage, and the queries,
+  guide passages and traveler stories to Gemini's embedding API.
 - `locate_places` sends the names of the sights to Wikipedia's public API in
   one request. Sights without a Wikipedia location are left off the map.
   `photos.py` sends destination and sight names there too, to find photos.

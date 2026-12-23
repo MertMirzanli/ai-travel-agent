@@ -2,9 +2,11 @@ import datetime
 import math
 
 import requests
-from mcp.server.fastmcp import FastMCP
+from mcp.server import MCPServer
 
-mcp = FastMCP("travel-budget")
+import travel_guide
+
+mcp = MCPServer("travel-budget")
 
 EXCHANGE_RATE_API = "https://api.frankfurter.dev/v1/latest"
 GEOCODING_API = "https://geocoding-api.open-meteo.com/v1/search"
@@ -18,6 +20,7 @@ WIKIPEDIA_HEADERS = {
 MAX_PLACES = 60
 WIKIPEDIA_BATCH = 50
 MAX_KM_FROM_CITY = 150
+MAX_KM_BETWEEN_SIGHTS = 40  # of one day
 SMALL_PLACE = 50_000  # inhabitants
 MAX_KM_FROM_REGION = 1500
 
@@ -81,8 +84,8 @@ def calculate_travel_budget(
 @mcp.tool()
 def get_exchange_rate(amount: float, from_currency: str, to_currency: str) -> dict:
     """Convert an amount from one currency to another using live, real exchange
-    rates. Use this when the traveler's budget currency differs from the local
-    currency at the destination, so the plan can mention real local amounts."""
+    rates. Call this once per plan with the budget's currency and the local
+    currency at the destination, also when they are the same."""
     from_currency = from_currency.strip().upper()
     to_currency = to_currency.strip().upper()
 
@@ -286,7 +289,35 @@ def locate_places(destination: str, places: list[str], days: list[int]) -> dict:
             found.append({"day": day, "name": name, "lat": round(spot[0], 5), "lon": round(spot[1], 5)})
         else:
             not_found.append(name)
-    return {"found": found, "not_found": not_found}
+    result = {"found": found, "not_found": not_found}
+    too_far = [
+        f"Day {a['day']}: {a['name']} and {b['name']} are {round(km)} km apart"
+        for i, a in enumerate(found) for b in found[i + 1:]
+        if a["day"] == b["day"]
+        and (km := _distance_km(a["lat"], a["lon"], b["lat"], b["lon"])) > MAX_KM_BETWEEN_SIGHTS
+    ]
+    if too_far:
+        result["too_far_apart"] = too_far
+    return result
+
+
+@mcp.tool()
+def search_travel_guide(destination: str, queries: list[str], stories: list[str] | None = None) -> dict:
+    """Search the destination's Wikivoyage travel guide for concrete places and
+    advice: restaurants with their address, markets, bars, local transport,
+    scams to avoid. `destination` is the English name of the city or region
+    (e.g. "Athens", not "Atina") and `queries` holds 2 to 4 short English
+    questions, such as "cheap local restaurants". Leave `stories` out; the app
+    fills it in."""
+    queries = [query.strip() for query in queries if query.strip()][:4]
+    if not queries:
+        return {"error": "queries must hold at least one question."}
+    try:
+        return travel_guide.search(destination, queries, stories or [], WIKIPEDIA_HEADERS)
+    except travel_guide.NoGuide:
+        return {"error": f"There is no guide for '{destination}'."}
+    except (requests.RequestException, KeyError, ValueError, OSError) as exc:
+        return {"error": f"Could not search the guide: {type(exc).__name__}"}
 
 
 if __name__ == "__main__":

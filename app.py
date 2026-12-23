@@ -13,7 +13,7 @@ import pydeck as pdk
 import requests
 import streamlit as st
 
-from agent import UnknownDestination, generate_travel_plan, refine_travel_plan
+from agent import UnknownDestination, generate_travel_plan, refine_travel_plan, save_conversation
 from calendar_export import plan_to_ics
 from cities import city_suggestions
 from destination_tips import MAX_PHOTO_BYTES, add_entry, get_entries, save_photo
@@ -167,6 +167,7 @@ def store_trip(trip: dict) -> None:
         trip["start_date"].isoformat() if trip["start_date"] else None, trip["language"], trip["places"],
     )
     trip["user_id"], trip["saved"] = owner, True
+    save_conversation(state.thread_id, trip["id"])
 
 
 def restore_draft(token: str) -> None:
