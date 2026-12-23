@@ -22,7 +22,7 @@ function rank(city, query) {
 
 export default function ({ data, parentElement }) {
   parentElement.closePicker?.();
-  let input = null, options = [], active = -1;
+  let input = null, options = [], active = -1, first = null;  // first: the city Enter picks for typed letters
   const panel = document.createElement("div");
   panel.className = "city-panel";
   panel.id = "city-panel";
@@ -61,6 +61,7 @@ export default function ({ data, parentElement }) {
     panel.hidden = true;
     options = [];
     active = -1;
+    first = null;
     input?.setAttribute("aria-expanded", "false");
     input?.removeAttribute("aria-activedescendant");
   }
@@ -89,6 +90,7 @@ export default function ({ data, parentElement }) {
     const query = plain(typed.trim());
     options = [];
     active = -1;
+    first = null;
     panel.replaceChildren();
     panel.classList.toggle("groups", !query);
     if (query) {
@@ -99,6 +101,8 @@ export default function ({ data, parentElement }) {
         // The middle of a word only counts when nothing starts with the letters.
         .filter((match, _, [best]) => match.rank < 4 || best.rank === 4)
         .slice(0, 7);
+      // Not for a country: "Japonya" is a destination of its own, not Tokyo.
+      if (found[0]?.rank < 3) first = found[0].city;
       for (const { city } of found) {
         const row = option(city, "city-row");
         row.innerHTML = PIN;
@@ -161,11 +165,13 @@ export default function ({ data, parentElement }) {
       const step = event.key === "ArrowDown" ? 1 : -1;
       mark(active < 0 && step < 0 ? options.length - 1 : (active + step + options.length) % options.length);
       event.preventDefault();
-    } else if (event.key === "Enter" && active >= 0) {
+    } else if (event.key === "Enter") {  // only settles the city: the rest of the form may still be empty
       event.preventDefault();
       event.stopPropagation();
-      choose(options[active].city);
-    } else if (event.key === "Escape" || event.key === "Enter") {
+      const city = options[active]?.city ?? first;
+      if (city) choose(city);
+      else close();
+    } else if (event.key === "Escape") {
       close();
     }
   };
