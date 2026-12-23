@@ -57,6 +57,12 @@ GUEST_RUNS_PER_DAY = 40
 # through a component because Streamlit Cloud does not pass our cookies on.
 browser_memory = st.components.v2.component("browser_memory", js="""
 export default function ({ data, setStateValue, parentElement }) {
+  // Streamlit says every page is in English, so Chrome would translate the Turkish one into broken Turkish.
+  document.documentElement.lang = data.language;
+  document.documentElement.translate = false;
+  if (!document.querySelector('meta[name="google"]')) {
+    document.head.append(Object.assign(document.createElement("meta"), { name: "google", content: "notranslate" }));
+  }
   try {
     if (data.visitor) { // its own id: for changing an opinion later, and for owning a plan without an account
       const known = localStorage.getItem("travel_visitor");
@@ -248,7 +254,7 @@ def page_effects() -> None:
     opens, and let the browser remember its open plan."""
     with st.container(key="effects"):
         memory = browser_memory(
-            key="browser_memory", data={"draft": state.get("draft"), "visitor": state.visitor},
+            key="browser_memory", data={"draft": state.get("draft"), "visitor": state.visitor, "language": state.lang},
             on_draft_change=lambda: None, on_visitor_change=lambda: None,
         )
         remembered = memory.draft
