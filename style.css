@@ -28,8 +28,8 @@
 
 /* Navigation */
 .st-key-nav { padding-bottom: .4rem; }
-.stApp p.brand { font-family: 'Young Serif', Georgia, serif; font-size: 1.4rem; color: var(--green); white-space: nowrap; margin: 0; }
-.st-key-nav > .stElementContainer:first-child { margin-right: auto; }
+.stApp .st-key-brand button p { font-family: 'Young Serif', Georgia, serif; font-size: 1.4rem; font-weight: 400; white-space: nowrap; margin: 0; }
+.st-key-nav > .st-key-brand { margin-right: auto; }
 .st-key-nav > [data-testid="stLayoutWrapper"] { flex: 0 0 auto; width: auto; }
 .st-key-nav button[kind="tertiary"] { color: var(--green); font-weight: 500; min-height: 44px; border-radius: 0; padding: 0; border-bottom: 2px solid transparent; }
 .st-key-nav button[kind="tertiary"]:hover { color: var(--brick); }
