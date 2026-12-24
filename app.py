@@ -447,7 +447,8 @@ def navigation() -> None:
     active = {"home": "nav_plan", "destinations": "nav_destinations"}.get(page, "nav_trips")
     st.html(f"<style>.st-key-{active} button {{ border-bottom-color: var(--green) !important; }}</style>")
     with st.container(key="nav", horizontal=True, vertical_alignment="center"):
-        markup('<p class="brand">Travel Agent</p>')
+        if st.button("Travel Agent", key="brand", type="tertiary"):
+            go("home")
         with st.container(key="nav_links", horizontal=True):
             for key, target in (("nav_plan", "home"), ("nav_destinations", "destinations"), ("nav_trips", "trips")):
                 if st.button(t(key), key=key, type="tertiary"):
