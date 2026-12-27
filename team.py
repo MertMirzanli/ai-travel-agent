@@ -21,6 +21,7 @@ from plan_check import CHECK, outline_problems
 
 logger = logging.getLogger(__name__)
 
+COORDINATOR_TIMEOUT_S = 20  # it usually answers in 5; the others wait for it
 MAX_TURNS = 4  # model calls of one specialist for one task
 
 COORDINATOR_PROMPT = """You lead a team of agents that plans trips. You do not write the plan and
@@ -287,7 +288,8 @@ def make_models(tools: list[dict]) -> dict:
         return agent._chat(name, own, backup, **choice)
 
     return {
-        "coordinator": model(agent.MODEL, [ASSIGN], agent.BACKUP_MODEL, tool_choice="assign_work"),
+        "coordinator": model(agent.MODEL, [ASSIGN], agent.BACKUP_MODEL, timeout=COORDINATOR_TIMEOUT_S,
+                             tool_choice="assign_work"),
         "writer": model(agent.MODEL, [], agent.BACKUP_MODEL),
         "coach": model(agent.BACKUP_MODEL, [SAVE], tool_choice="save_lessons"),
         **{name: model(agent.BACKUP_MODEL, [tool for tool in tools if tool["name"] in own])
