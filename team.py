@@ -145,8 +145,10 @@ def _outline(days: list[dict]) -> str:
                      for day in days if "day" in day)
 
 
-def _step(node: str, title: str, detail: str, started: float) -> dict:
-    return {"node": node, "title": title, "detail": detail, "elapsed_s": round(time.monotonic() - started, 2)}
+def _step(node: str, title: str, detail: str, started: float, answers: list[AIMessage] = (), wanted: str = "",
+          **more) -> dict:
+    return {"node": node, "title": title, "detail": detail, "at": started, "elapsed_s": round(time.monotonic() - started, 2),
+            **agent._usage(answers, wanted), **more}
 
 
 def build_graph(models: dict, call_tool: Callable, on_event: agent.EventCallback, problems_of: Callable,
@@ -168,36 +170,40 @@ def build_graph(models: dict, call_tool: Callable, on_event: agent.EventCallback
         work = answer.tool_calls[0]["args"] if answer.tool_calls else {}
         if work.get("real_place") is False:
             return {"messages": [AIMessage("UNKNOWN_DESTINATION")], "tasks": {}, "outline": "", "reports": {},
-                    "steps": [_step("coordinator", "Does not know this place", "", started)]}
+                    "steps": [_step("coordinator", "Does not know this place", "", started, [answer])]}
         # A specialist the coordinator forgot still gets its usual task: the plan needs all three.
         given = {task.get("agent"): task.get("task") for task in work.get("tasks") or []}
         tasks = {name: given.get(name) or usual for name, (_, _, usual) in SPECIALISTS.items()}
         outline = _outline(work.get("days") or []) or "None. Choose up to 2 main sights a day yourself."
         detail = outline + "\n" + "\n".join(f"{name}: {task}" for name, task in tasks.items())
         return {"outline": outline, "tasks": tasks, "reports": {},
-                "steps": [_step("coordinator", "Made the outline and gave out the tasks", detail, started)]}
+                "steps": [_step("coordinator", "Made the outline and gave out the tasks", detail, started, [answer], agent.MODEL,
+                                sights=[sight for day in work.get("days") or [] for sight in day.get("sights") or []])]}
 
     async def specialist(state: dict):
         name, started = state["agent"], time.monotonic()
         on_event("agent", name)
+        answers = []
         talk = [prompt(name, SPECIALISTS[name][0]), HumanMessage(
             f"{state['brief']}\n\nOutline of the coordinator:\n{state['outline']}\n\nYour task: {state['task']}")]
         shared, steps, report = [], [], ""
         try:
             for _ in range(MAX_TURNS):
                 answer = await agent._invoke_with_retry(models[name], talk, on_event)
+                answers.append(answer)
                 if not answer.tool_calls:
                     report = agent._extract_text(answer.content)
                     break
                 results, tool_steps = await agent._run_calls(answer.tool_calls, state["fixed_args"], call_tool, on_event)
                 talk += [answer, *results]
                 shared += [answer, *results]
-                steps += tool_steps
+                steps += [{**step, "agent": name} for step in tool_steps]
         except RuntimeError:
             if name != "guide" and not state["draft"]:  # there is no plan without a route or a budget
                 raise
             logger.warning("The %s agent did not answer, the team goes on without it", name)
-        steps.append(_step(name, f"Reported to the writer ({name} agent)", report or "No report", started))
+        steps.append(_step(name, f"Reported to the writer ({name} agent)", report or "No report", started, answers,
+                           task=state["task"]))
         return {"messages": shared, "steps": steps, "reports": {name: report}}
 
     async def writer(state: TeamState):
@@ -212,14 +218,15 @@ def build_graph(models: dict, call_tool: Callable, on_event: agent.EventCallback
         if draft:
             talk += [AIMessage(draft["plan"]), next(m for m in reversed(state["messages"]) if m.name == CHECK)]
         try:
-            plan = agent._extract_text((await agent._invoke_with_retry(models["writer"], talk, on_event)).content)
+            answer = await agent._invoke_with_retry(models["writer"], talk, on_event)
+            plan, answers = agent._extract_text(answer.content), [answer]
         except RuntimeError:
             if not draft:
                 raise
             logger.warning("The correction failed, so the plan stays as it was")
-            plan = draft["plan"]
+            answers, plan = [], draft["plan"]
         return {"messages": [AIMessage(plan)], "steps": [_step(
-            "writer", "Corrected the plan" if draft else "Wrote the plan", f"{len(plan)} characters", started)]}
+            "writer", "Corrected the plan" if draft else "Wrote the plan", f"{len(plan)} characters", started, answers, agent.MODEL)]}
 
     async def check(state: TeamState):
         return agent._check_plan(state, problems_of, on_event)
@@ -230,7 +237,7 @@ def build_graph(models: dict, call_tool: Callable, on_event: agent.EventCallback
         found = dict(zip(draft["kinds"], draft["general"])) if draft else {}
         found |= {problem.kind: problem.general for problem in outline_problems(state["messages"])}
         found.pop("", None)
-        new = {}
+        new, answers = {}, []
         if found:
             on_event("agent", "coach")
             problems = "\n\n".join(
@@ -238,6 +245,7 @@ def build_graph(models: dict, call_tool: Callable, on_event: agent.EventCallback
                 + (f"\nold lesson: {known[kind]['lesson']}" if kind in known else "") for kind, text in found.items())
             try:
                 answer = await models["coach"].ainvoke([HumanMessage(COACH_PROMPT.format(problems=problems))])
+                answers = [answer]
                 new = {item["kind"]: " ".join(item["lesson"].split())[:lessons.MAX_LENGTH]
                        for call in answer.tool_calls for item in call["args"].get("lessons", [])
                        if item.get("kind") in found and item.get("lesson")}
@@ -247,7 +255,7 @@ def build_graph(models: dict, call_tool: Callable, on_event: agent.EventCallback
         if not new:
             return {}
         return {"steps": [_step("coach", "Wrote a lesson for the next trips",
-                                "\n".join(f"{OWNER.get(kind, 'writer')}: {text}" for kind, text in new.items()), started)]}
+                                "\n".join(f"{OWNER.get(kind, 'writer')}: {text}" for kind, text in new.items()), started, answers)]}
 
     def hand_out(state: TeamState):
         return [Send("specialist", {**_shared(state), "agent": name, "task": task})

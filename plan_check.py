@@ -8,6 +8,7 @@ from langchain_core.messages import AnyMessage, HumanMessage, ToolMessage
 from plan_view import _amount, day_slots, read_budget, split_plan, split_sections
 from venues import plain
 
+NO_PROBLEMS = "No problems found"
 CHECK = "check"  # the name of the message with the problems, to tell it from what the traveler wrote
 
 

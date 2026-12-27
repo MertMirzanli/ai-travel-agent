@@ -20,10 +20,11 @@ from langgraph.graph.message import add_messages
 from mcp import Client, StdioServerParameters
 
 import lessons
+import audit
 from conversations import load_messages, save_messages
 from destination_tips import get_entries
 from memory_store import recall_recent_trips, remember_trip, update_trip_plan
-from plan_check import CHECK, as_message, find_problems, venues_named
+from plan_check import CHECK, NO_PROBLEMS, as_message, find_problems, venues_named
 from plan_view import return_date, split_plan
 from rate_limit import PerMinute
 from ticket_prices import cheapest_return
@@ -162,6 +163,7 @@ BACKUP_MODEL = "gemini-3.5-flash-lite"  # answers when MODEL is busy or out of f
 LLM_TIMEOUT_S = 60
 BACKUP_LIMIT = PerMinute(14)  # the free tier allows 15 requests a minute
 MAX_LLM_ATTEMPTS = 3
+MAX_SUMMARY = 400  # characters of a tool result in the record of the agents
 RETRY_BASE_DELAY_S = 1.5
 RECURSION_LIMIT = 24
 MAX_ACTIVE_THREADS = 50
@@ -229,6 +231,18 @@ def _extract_text(content) -> str:
     return str(content)
 
 
+def _usage(answers: list[AIMessage], wanted: str = "") -> dict:
+    """For the record: which model answered, its tokens, and how often a call had to be repeated.
+    `backup` says that another model than the `wanted` one answered."""
+    about = [answer.response_metadata or {} for answer in answers]
+    model = next((data["model_name"].removeprefix("models/") for data in reversed(about) if data.get("model_name")), "")
+    used = [answer.usage_metadata or {} for answer in answers]
+    return {"model": model, "backup": bool(wanted and model and model != wanted),
+            "tokens_in": sum(data.get("input_tokens", 0) for data in used),
+            "tokens_out": sum(data.get("output_tokens", 0) for data in used),
+            "retries": sum(data.get("retries", 0) for data in about)}
+
+
 def _summarize_result(text: str) -> str:
     """Turn a raw MCP tool result into a short, readable one-liner for the
     trace panel instead of dumping its raw (often escaped/nested) JSON."""
@@ -242,8 +256,8 @@ def _summarize_result(text: str) -> str:
     else:
         summary = text
 
-    if len(summary) > 160:
-        summary = summary[:160] + "…"
+    if len(summary) > MAX_SUMMARY:
+        summary = summary[:MAX_SUMMARY] + "…"
     return summary
 
 
@@ -255,7 +269,10 @@ async def _invoke_with_retry(llm_with_tools, messages, on_event: EventCallback =
     last_exc: Exception | None = None
     for attempt in range(1, MAX_LLM_ATTEMPTS + 1):
         try:
-            return await llm_with_tools.ainvoke(messages)
+            answer = await llm_with_tools.ainvoke(messages)
+            if attempt > 1:
+                answer.response_metadata["retries"] = attempt - 1
+            return answer
         except Exception as exc:  # noqa: BLE001 - deliberately broad, this is a network/API call
             last_exc = exc
             if attempt == MAX_LLM_ATTEMPTS:
@@ -288,10 +305,9 @@ async def _run_calls(calls: list[dict], fixed_args: dict, call_tool: Callable,
         elapsed = round(time.monotonic() - t0, 2)
         logger.info("Tool result: %s", result)
         return ToolMessage(content=result, tool_call_id=call["id"], name=call["name"]), {
-            "node": "tool",
-            "title": f"Ran {call['name']}",
-            "detail": f"args {json.dumps(args, ensure_ascii=False)} → {_summarize_result(result)}",
-            "elapsed_s": elapsed,
+            "node": "tool", "tool": call["name"], "args": args, "result": _summarize_result(result),
+            "failed": result.startswith('{"error"') or result.startswith('{\n  "error"'),
+            "at": t0, "elapsed_s": elapsed,
         }
 
     done = await asyncio.gather(*map(run, calls))
@@ -305,8 +321,9 @@ def _check_plan(state: dict, problems_of: Callable, on_event: EventCallback) -> 
     plan, draft = _extract_text(state["messages"][-1].content), state.get("draft")
     problems = problems_of(plan, state["messages"])
     step = {
-        "node": "check", "title": "Checked the plan", "detail": "\n".join(problems) or "No problems found",
-        "elapsed_s": round(time.monotonic() - t0, 2),
+        "node": "check", "title": "Checked the plan", "detail": "\n".join(problems) or NO_PROBLEMS,
+        "kinds": [getattr(problem, "kind", "") for problem in problems],
+        "at": t0, "elapsed_s": round(time.monotonic() - t0, 2),
     }
     logger.info("Plan check: %s", problems or "ok")
     if problems and not draft:
@@ -340,15 +357,15 @@ def _build_graph(llm_with_tools, call_tool: Callable, on_event: EventCallback = 
             step = {
                 "node": "agent",
                 "title": "Decided to call a tool",
-                "detail": names,
-                "elapsed_s": elapsed,
+                "detail": names, **_usage([response], MODEL),
+                "at": t0, "elapsed_s": elapsed,
             }
         else:
             step = {
                 "node": "agent",
                 "title": "Wrote the plan",
-                "detail": f"{len(_extract_text(response.content))} characters generated",
-                "elapsed_s": elapsed,
+                "detail": f"{len(_extract_text(response.content))} characters generated", **_usage([response], MODEL),
+                "at": t0, "elapsed_s": elapsed,
             }
         return {"messages": [response], "steps": [step]}
 
@@ -507,9 +524,11 @@ async def _run_agent_turn(thread_id: str, new_messages: list,
         config = {"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
 
         try:
-            return await compiled.ainvoke(
+            earlier = len((await compiled.aget_state(config)).values.get("steps", []))
+            state = await compiled.ainvoke(
                 {"messages": new_messages, "steps": [], "fixed_args": fixed_args or {}, "draft": None,
                  **({"brief": brief} if brief and TEAM else {})}, config=config)
+            return {**state, "steps": state["steps"][earlier:]}
         except Exception as exc:
             logger.error("Agent graph run failed: %s", exc)
             # A half-finished turn would break the next one, so start clean.
@@ -636,9 +655,10 @@ def generate_travel_plan(destination: str, days: int, budget: float,
     plan = _final_plan(state)
     if "UNKNOWN_DESTINATION" in plan:
         raise UnknownDestination(destination)
+    steps = state["steps"] + audit.review(plan, state["messages"], state["steps"], days)
     plan = _with_source(plan, state["messages"], language, ticket=trip["ticket"])
     result = AgentRunResult(
-        plan=plan, steps=state["steps"], remembered_trips=past_trips,
+        plan=plan, steps=steps, remembered_trips=past_trips,
         places=_located_places(state["messages"]),
     )
     if not user_id:  # planned without an account: nothing to save it to
@@ -682,8 +702,8 @@ def refine_travel_plan(thread_id: str, feedback: str, trip: dict, user_id: str =
         thread_id, messages, on_event, {"find_venues": {"start_date": start.isoformat() if start else None}}))
     result = AgentRunResult(
         plan=_with_source(_final_plan(state), state["messages"], language, trip.get("plan", "")),
-        steps=state["steps"], places=_located_places(state["messages"]),
-        trip_id=trip.get("id"),
+        steps=state["steps"] + audit.review(_final_plan(state), state["messages"], state["steps"]),
+        places=_located_places(state["messages"]), trip_id=trip.get("id"),
     )
     result.days = len(split_plan(result.plan).days) or None
     if result.trip_id:

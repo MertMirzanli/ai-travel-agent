@@ -1,18 +1,24 @@
 """Tests of the team of agents with stand-ins for the models and the tools: no key, no network."""
 import asyncio
+import inspect
 import json
 import os
+import re
 import sys
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.checkpoint.memory import MemorySaver
 from mcp.types import CallToolResult, TextContent
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import agent
+import agent_log
+import audit
+import i18n
 import lessons
+import plan_check
 import team
 from plan_check import Problem
 
@@ -237,3 +243,101 @@ def test_a_new_installation_starts_with_the_tested_lessons(monkeypatch):
 
     lessons.record(known, {"outline_closed"}, {})
     assert lessons.load()["outline_closed"]["failures"] == 1 and lessons.START["outline_closed"]["failures"] == 0
+
+
+def _layers(page):
+    return dict(re.findall(r'<div class="log-layer (\w+)">(.*?)(?=<div class="log-layer|</details></section>|</section>$)', page, re.S))
+
+
+def test_the_record_shows_what_the_team_did_and_the_inside_of_every_agent():
+    models = _models(
+        route=FakeModel(_call("locate_places", places=["A <b>"], days=[1]), AIMessage(
+                            "First.", usage_metadata={"input_tokens": 1200, "output_tokens": 30, "total_tokens": 1230}),
+                        _call("locate_places", places=["B"], days=[1]), AIMessage("Second.")),
+        writer=FakeModel(AIMessage("bad"), AIMessage("good", response_metadata={"model_name": "models/another"})),
+        coach=FakeModel(RuntimeError("429")))
+    page = agent_log.render(_run(models, [[CLOSED], []])[0]["steps"], "en")
+    assert "5 AI agents shared the work" in page  # the coach wrote nothing, the check is no agent
+    assert page.count('class="log-agent') == 7 and page.count("log-agent idle") == 1
+    gray = _layers(page)["gray"]
+    assert "1,200 read, 30 written" in gray and "stepped in 1 times" in gray
+    boxes = gray.split('<details class="log-run">')[1:]
+    route = [box for box in boxes if "Route agent" in box.split("</summary>")[0]]
+    assert [box.count("log-tool-name") for box in route] == [1, 1]
+    assert "Check the tower." in route[0] and "First." in route[0] and "locate_places" in route[0] and "Second." in route[1]
+    assert "A &lt;b&gt;" in route[0]
+
+
+PLAN = """# Trip
+Nice.
+
+## Day 1: Centre
+- **Morning:** Big Tower
+- **Afternoon:** Old Bridge
+- **Evening:** Dinner at Soup House
+
+## Budget
+| Item | EUR |
+|---|---|
+| Transport | 700 |
+| Food | 500 |
+| **Total** | **1200** |
+"""
+
+
+def _tool(name, args, result):
+    return ({"node": "tool", "tool": name, "args": args, "result": "", "at": 0.0, "elapsed_s": 1.0},
+            ToolMessage(json.dumps(result), name=name, tool_call_id=name))
+
+
+def _looked_up(total=1200):
+    done = [
+        _tool("locate_places", {"places": ["Big Tower", "Old Bridge"]}, {
+            "found": [{"day": 1, "name": "Big Tower", "lat": 47.5, "lon": 19.0}, {"day": 1, "name": "Old Bridge", "lat": 47.51, "lon": 19.0}],
+            "not_found": []}),
+        _tool("find_venues", {}, {"days": [{"day": 1, "weekday": "Monday", "opening_hours": [], "places_to_eat": [
+            {"name": "Soup House", "near": "Big Tower", "walk_minutes": 2}, {"name": "Grill", "near": "Big Tower", "walk_minutes": 9}]}]}),
+        _tool("calculate_travel_budget", {}, {"currency": "EUR", "breakdown": {"transport": 700, "food": 500}, "estimated_total": total,
+                                              "total_budget": 1000, "remaining_budget": 1000 - total}),
+    ]
+    steps = [{"node": "coordinator", "detail": "", "at": 0.0, "elapsed_s": 1.0, "sights": ["Big Tower", "City Museum", "Airport transfer"]},
+             *(step for step, _ in done),
+             {"node": "check", "detail": "x", "kinds": ["no_food"], "at": 1.0, "elapsed_s": 0.0}]
+    return steps, [HumanMessage("Trip"), *(message for _, message in done)]
+
+
+def test_the_white_box_and_the_evaluation_come_from_the_tool_results():
+    steps, messages = _looked_up()
+    layers = _layers(agent_log.render(steps + audit.review(PLAN, messages, steps, 1), "en"))
+    white, quality = layers["white"], layers["quality"]
+    assert "It is 200 EUR over" in white and "City Museum: the route agent left it out" in white and "Old Bridge" not in white and "Airport" not in white
+    assert "Of 2 places to eat found, 1 are in the plan." in white
+    assert "A day without a real place to eat: corrected" in white
+    assert "<b>5/6</b>" in quality and "The trip costs 200 EUR more" in quality  # correct, but too expensive
+    assert "at most 1.1 km apart" in quality and "2 of 2 sights" in quality
+
+
+def test_the_evaluation_shows_what_is_wrong():
+    steps, messages = _looked_up(total=1500)
+    broken = [{"node": "tool", "tool": "get_climate_normals", "args": {}, "result": "", "failed": True, "at": 0.0, "elapsed_s": 1.0}]
+    assert not audit.review(PLAN, messages, steps + broken, 1)[0]["data"]["quality"]["ran"]
+    layers = _layers(agent_log.render(steps + audit.review(PLAN.replace("- **Evening:** Dinner at Soup House\n", ""), messages, steps, 1), "en"))
+    assert "<b>2/6</b>" in layers["quality"]  # it ran, and the route is right
+    assert "A day without a real place to eat: not solved" in layers["white"]
+
+
+def test_the_record_keeps_the_team_when_the_plan_is_changed():
+    steps, messages = _looked_up()
+    change = [{"node": "agent", "detail": "9 characters", "at": 6.0, "elapsed_s": 2.0, "model": "m", "tokens_in": 1, "tokens_out": 1}]
+    change += audit.review(PLAN, [HumanMessage("Trip"), HumanMessage("Change")], change)
+    page = agent_log.render(agent_log.add_change(agent_log.add_change(steps, change, "Calmer <day> 2"), change, "x" * 500), "tr")
+    assert page.index("Bu geziyi planlayan agent ekibi") < page.index("Calmer &lt;day&gt; 2") < page.index("arkadaşlarının cevapları")
+    assert page.count("Plan, sen istediğin için değiştirildi") == 2 and page.count("<b>2/2</b>") == 2  # only what was measured counts
+    assert agent_log.render([], "en") == "" == agent_log.render([{"node": "agent", "title": "old", "detail": "", "elapsed_s": 1}], "en")
+
+
+def test_every_reason_and_problem_has_a_text():
+    kinds = set(re.findall(r'Problem\(\s*"(\w+)"', inspect.getsource(plan_check)))
+    assert len(kinds) == 9
+    for key in [f"kind_{kind}" for kind in kinds] + [f"why_{tool['name']}" for tool in TOOLS]:
+        assert key in i18n.STRINGS, key
