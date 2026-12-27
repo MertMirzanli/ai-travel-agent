@@ -467,9 +467,9 @@ def _with_source(plan: str, messages: list, language: str, old_plan: str = "", t
     return section.sub("", plan.rstrip()) + credit
 
 
-def _chat(model: str, tools: list[dict], backup: str | None = None, **choice):
+def _chat(model: str, tools: list[dict], backup: str | None = None, timeout: int = LLM_TIMEOUT_S, **choice):
     """A Gemini model with these tools. `backup` answers when it is busy or out of free quota."""
-    options = {"thinking_level": "low", "max_retries": 1, "timeout": LLM_TIMEOUT_S} if model == MODEL else {}
+    options = {"thinking_level": "low", "max_retries": 1, "timeout": timeout} if model == MODEL else {}
     if model == BACKUP_MODEL:
         options |= {"max_retries": 1, "rate_limiter": BACKUP_LIMIT}
     llm = ChatGoogleGenerativeAI(model=model, **options)
