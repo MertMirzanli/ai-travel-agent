@@ -33,6 +33,11 @@ product backlog behind every feature.
   distance of each day's sights, from the listings of Wikivoyage's city and
   district pages. Places that are closed on that weekday are left out, and a
   museum that is closed on its day is reported, so the agent moves it.
+- **A team of agents plans every new trip**: a coordinator makes the outline and
+  writes a task for each specialist (route, guide, budget). They work at the
+  same time with their own tools, and a writer puts the plan together.
+- **The team learns**: what the checks find becomes a lesson for the agent it
+  belongs to, and that agent gets it on later trips.
 - **The agent checks its own plan**: before the traveler sees a plan, code
   checks the number of days, the budget table, places to eat, closed sights and
   sights no source knows. Problems go back to the agent once. The first plan is
@@ -89,8 +94,47 @@ product backlog behind every feature.
 
 ## Architecture
 
-The agent is a **LangGraph** state graph (`agent.py`), not a hand-rolled
-`while` loop. It has three nodes:
+New trips are planned by a team of agents, a **LangGraph** state graph in `team.py`:
+
+```mermaid
+flowchart LR
+    U[Traveler's form] --> C[Coordinator]
+    C -->|task| R[Route agent]
+    C -->|task| G[Guide agent]
+    C -->|task| B[Budget agent]
+    R --> W[Writer]
+    G --> W
+    B --> W
+    W --> K{Check, code}
+    K -->|closed sight| R
+    K -->|other problem| W
+    K --> L[Coach]
+    L -.->|lessons for later trips| DB[(agent_lessons)]
+    R <-->|MCP| T1[locate_places, find_venues]
+    G <-->|MCP| T2[search_travel_guide = RAG, get_climate_normals]
+    B <-->|MCP| T3[calculate_travel_budget, get_exchange_rate]
+```
+
+- **Coordinator**: decides the area and sights of every day and calls
+  `assign_work` with a task of its own for each specialist. It has no other tools.
+- **Route, guide and budget agents**: each has its own prompt, its own two
+  tools and its own conversation. They run in parallel and answer with a short
+  report. The route agent moves or drops sights that are closed, unknown or too far apart.
+- **Writer**: writes the plan from the reports and the tool results. It has no tools.
+- **Check**: code (`plan_check.py`), no model. A sight on a day it is closed goes
+  back to the route agent, any other problem to the writer, once.
+- **Coach**: only runs when the check found something or the route agent had to repair
+  the coordinator's outline. It writes one general rule for the
+  agent responsible. The rule is added to that agent's prompt on later trips, and
+  the app counts how often the problem still comes back. If it does, the coach
+  replaces the rule. It only sees a description without names, so nothing a web page or a
+  traveler wrote can end up in the prompt of somebody else's trip.
+
+The coordinator and the writer use `MODEL`, the rest `BACKUP_MODEL`, which has more
+free requests. `AGENTS=single` in `.env` plans new trips with one agent instead.
+
+Changes to a finished plan are made by a single agent that has every tool
+(`agent.py`). Its graph has three nodes:
 
 - **`agent`** — calls Gemini (bound to the available tools) and decides
   whether to call a tool or produce the final plan.
@@ -129,6 +173,10 @@ a minute; when that runs out, the guide is searched by words instead.
 Code checks the rules that can be checked (tools used, number of days, total
 copied from the tool, distances), and a second model grades route, fit, pace,
 grounding and language from 1 to 5 (LLM-as-a-judge).
+`evals/compare.py` compares one agent with the team, with and without lessons,
+on the same ten trips. The lessons come from eight other trips.
+The raw results are in `evals/compare/`; the guide passages in them are from
+Wikivoyage (CC BY-SA 4.0).
 
 **Observability**: every graph step is logged and shown in the in-app trace
 panel (see Features). The app also supports [LangSmith](https://smith.langchain.com)
@@ -163,8 +211,9 @@ same value as `LANGCHAIN_ENDPOINT`.
   Trips page lists every saved trip with its itinerary.
 
 **Robustness**: plans are written by `gemini-helium`. Its free tier allows 20
-requests a day (about 10 plans), so when it is out of quota or busy the same
-request goes to `gemini-3.5-flash-lite` instead. If both fail, the call is
+requests a day, so when it is out of quota or busy the same
+request goes to `gemini-3.5-flash-lite` instead. That one allows 15 requests a
+minute, so requests over the limit wait for their turn (`rate_limit.py`). If both fail, the call is
 retried up to 3 times with exponential backoff before the UI shows an error.
 Days, travelers and budget reach the budget tool from the form, not from the
 model.
@@ -235,6 +284,9 @@ Cloud OAuth client configuration this requires.
       answers of friends. Without it that part stays hidden.
       `migrations/003_trip_conversations.sql` adds the table that keeps the
       agent's conversation about a saved trip.
+      `migrations/004_agent_lessons.sql` adds the table for what the team learned.
+      Without it new lessons are kept in a file, which is lost when the app is redeployed,
+      and the team starts again from the lessons in `lessons.py`.
    3. In Storage, create a **public** bucket named `destination-photos`
       (5 MB file size limit recommended, to match `MAX_PHOTO_BYTES`).
    4. In Project Settings → API Keys, copy the Project URL and the
@@ -257,6 +309,9 @@ Cloud OAuth client configuration this requires.
 - `agent.py`: the LangGraph agent — builds the graph, connects to the MCP
   server, binds its tools, runs the agent/tools loop with retries, and keeps
   each session's conversation checkpointed so a plan can be refined later.
+- `team.py`: the team of agents that plans a new trip.
+- `lessons.py`: stores what the team learned and how often it helped.
+- `rate_limit.py`: keeps the app under the requests per minute of the free tier.
 - `memory_store.py`: long-term memory — reads/writes the Supabase `trips`
   table (past trips and their full plans), scoped per signed-in account.
 - `destination_tips.py`: the Destinations page's data layer — reads/writes
@@ -271,6 +326,7 @@ Cloud OAuth client configuration this requires.
 - `ticket_prices.py`: looks up the cheapest return flight for the trip.
 - `conversations.py`: reads/writes the `trip_conversations` table.
 - `evals/evaluate.py`: evaluates the agent on six trips.
+- `evals/compare.py`: one agent against the team, with statistics.
 - `sharing.py`: signs and checks the links of shared trips. The signature uses
   `SUPABASE_SERVICE_KEY`, so changing that key ends every link made before.
 - `opinions.py`: what friends think of a shared plan — reads/writes the
