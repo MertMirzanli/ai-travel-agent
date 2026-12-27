@@ -202,8 +202,10 @@ def status(steps: list[dict], language: str) -> str:
         good.append(t("status_budget"))
     if looked:
         good.append(t("status_places", found=looked["found"], asked=looked["asked"]))
-        unknown = looked["asked"] - looked["hours"]
-        if unknown > 0:
+        unknown = looked["asked"] - looked.get("hours", 0)
+        if "hours" not in looked:
+            pass  # a plan from before the hours were counted, still open in a browser
+        elif unknown > 0:
             bad.append(t("status_hours" if looked["hours"] else "status_no_hours", count=unknown))
         else:
             good.append(t("status_all_hours"))
