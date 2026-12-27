@@ -13,6 +13,7 @@ import pydeck as pdk
 import requests
 import streamlit as st
 
+import agent_log
 from agent import UnknownDestination, generate_travel_plan, refine_travel_plan, save_conversation
 from calendar_export import plan_to_ics
 from cities import city_suggestions
@@ -41,6 +42,7 @@ HERE = Path(__file__).parent
 
 st.set_page_config(page_title="AI Travel Planning Agent", page_icon=":material/travel_explore:", layout="wide")
 st.html(HERE / "style.css")
+st.html(HERE / "agent_log.css")
 
 CURRENCIES = ["EUR", "USD", "TRY", "GBP"]
 STYLES = ["Budget", "Balanced", "Luxury"]
@@ -782,7 +784,7 @@ def change_plan(trip: dict, request: str) -> bool:
     trip["days"] = result.days or trip["days"]
     if result.places is not None:
         trip["places"] = result.places
-    state.agent_steps = result.steps
+    state.agent_steps = agent_log.add_change(state.agent_steps, result.steps, request)
     keep_draft()
     if result.saved and user_id:
         st.toast(t("saved"))
@@ -1000,21 +1002,6 @@ def opinion_form(trip: dict, names: dict[str, str]) -> None:
             _opinions.clear(trip_id)
             st.toast(t("opinion_sent"))
             st.rerun()
-
-
-def trace_section(steps: list[dict]) -> None:
-    with st.expander(t("trace_title")):
-        st.caption(t("trace_note"))
-        rows = []
-        for step in steps:
-            kind = html.escape(step["node"])
-            rows.append(
-                f'<div class="trace-step"><div class="trace-head"><span class="trace-kind {kind}">{kind}</span>'
-                f'<span class="trace-title">{html.escape(step["title"])}</span>'
-                f'<span class="trace-time">{step["elapsed_s"]}s</span></div>'
-                f'<div class="trace-detail">{html.escape(step["detail"])}</div></div>'
-            )
-        markup(f'<div class="trace-timeline">{"".join(rows)}</div>')
 
 
 def booking_section(trip: dict, undecided: bool = False) -> None:
@@ -1248,7 +1235,7 @@ def plan_page(trip: dict) -> None:
                 booking_section(trip, undecided=needs_update(answers, trip["places"]))
 
         if state.get("agent_steps"):
-            trace_section(state.agent_steps)
+            st.html(agent_log.render(state.agent_steps, state.lang))
         if user_id and trip.get("id") and st.button(t("see_memories", place=trip["destination"])):
             go("destinations", trip["destination"])
     footer([photo for photo in (hero, *(sights[name] for name in of_day.values())) if photo])

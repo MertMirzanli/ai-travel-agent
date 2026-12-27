@@ -177,14 +177,6 @@
 .st-key-plan_body [data-testid="stHeading"] h2 { padding: 1.2rem 0 0; font-size: 2rem; line-height: 1.15; letter-spacing: 0; }
 .stApp p.waiting { color: var(--brick); font-weight: 600; margin: 0; }
 
-/* Agent trace */
-.trace-step { padding: .8rem 0; border-top: 1px solid var(--line); }
-.trace-step:first-child { border: 0; }
-.trace-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; font-weight: 600; }
-.trace-kind { font-size: .8rem; padding: 1px 9px; border-radius: 999px; background: var(--green); color: #fff; }
-.trace-kind.tool { background: var(--tint); color: var(--green); }
-.trace-time { margin-left: auto; font-weight: 400; font-size: .875rem; color: var(--soft); }
-.trace-detail { color: var(--soft); font-size: .85rem; font-family: Consolas, monospace; margin-top: .3rem; word-break: break-word; white-space: pre-line; }
 
 /* My trips, destinations */
 .page-head { padding: 1.5rem 0 1rem; }
