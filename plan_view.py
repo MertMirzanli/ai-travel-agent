@@ -1,6 +1,7 @@
 """Turns the agent's Markdown plan into parts the UI can lay out."""
 import datetime
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 DAY_HEADING = re.compile(
@@ -153,3 +154,72 @@ def localize_plan(markdown: str, language: str) -> str:
         return f"## {label}: {match[3].strip()}" if match[3].strip() else f"## {label}"
 
     return "\n".join(rename(line) for line in markdown.splitlines())
+
+
+# Which days a request names. The patterns see text without accents and capitals.
+_ORDINALS = {word: number for number, words in enumerate((
+    "birinci first ilk", "ikinci second", "ucuncu third", "dorduncu fourth", "besinci fifth", "altinci sixth",
+    "yedinci seventh", "sekizinci eighth", "dokuzuncu ninth", "onuncu tenth"), 1) for word in words.split()}
+_LAST = ("son", "last", "final")
+_WORD = "|".join([*_ORDINALS, *_LAST])
+_AND = r"\s*(?:,|-|–|\bve\b|\band\b|\bto\b|&)\s*"
+_NTH = r"(?:\.|['’]?[iu]?nc[iu]|st\b|nd\b|rd\b|th\b)"
+_NAMED_DAYS = (
+    re.compile(rf"((?:\b\d{{1,2}}{_NTH}?{_AND})*\b\d{{1,2}}){_NTH}\s*(?:gun|day)"),  # "2. gün", "2 ve 3. gün", "2nd day"
+    re.compile(rf"\bdays?\s+((?:\d{{1,2}}{_AND})*\d{{1,2}})\b"),  # "day 2", "days 2-4"
+    re.compile(rf"\b((?:(?:{_WORD}){_AND})*(?:{_WORD}))\s+(?:gun|day)"),  # "ikinci gün", "last day"
+)
+_OTHERS_STAY = re.compile(
+    r"(?:diger|obur|oteki|kalan)\s+(?:gun|yer|kisim)\w*[^.,;]*?"
+    r"(?:ayni(?:\s+kal\w*)?|kalsin\w*|dokunma\w*|degistirme(?:den|yin)?\b|degisme(?:sin|den)\w*|koru\w*|bozma\w*)"
+    r"|(?:keep|leave)\s+(?:all\s+)?(?:the\s+)?(?:other|rest)\b[^.;,]*?(?:same|unchanged|alone|as (?:it|they) (?:is|are))"
+    r"|(?:don.?t|do not|without)\s+(?:chang|touch)\w*\s+(?:the\s+)?(?:other|rest)\b(?:\s+(?:days?|of\s+the\s+\w+))?")
+# Wishes that reach further than the days they name: the hotel, the journey, "the first two days", "all except day 2".
+_WHOLE_TRIP = re.compile(
+    r"\b(?:ilk|son|first|last)\s+(?:\d+|iki|uc|dort|bes|birkac|two|three|four|five|few)\s+(?:gun|day)"
+    r"|\b(?:her|butun|tum|hepsi\w*|diger\w*|obur\w*|oteki\w*|kalan\w*|all|every|each|others?|rest|whole|entire)\b"
+    r"|\bharic|\bdisinda|\bdokunma|\bdegistirme(?:den|yin)?\b|\bkalsin|\bayni\b|\bexcept|\bkeep\b|\bleave\b|\bdon.?t\b|\bdo not\b"
+    r"|\botel|\bkonakla|\bhotel|\baccommodat|\bucus|\bucak|\bflight|\bbutce|\bbudget|\btoplam|\btotal")
+
+
+def named_days(request: str, days: int) -> set[int]:
+    """The days a change is about, or nothing when it may concern the whole trip."""
+    if "\n" in request:  # the wishes of several friends
+        return set()
+    text = unicodedata.normalize("NFKD", request.replace("ı", "i").replace("İ", "i"))
+    text = _OTHERS_STAY.sub(" ", "".join(c for c in text if not unicodedata.combining(c)).casefold())
+    if _WHOLE_TRIP.search(text):
+        return set()
+    named: set[int] = set()
+    for pattern in _NAMED_DAYS:
+        for match in pattern.finditer(text):
+            found = [int(word) if word.isdigit() else days if word in _LAST else _ORDINALS[word]
+                     for word in re.findall(rf"\d+|\b(?:{_WORD})\b", match[1])]
+            if len(found) == 2 and re.search(r"[-–]|\bto\b", match[1]):
+                found = list(range(found[0], found[1] + 1))
+            named.update(found)
+    return named & set(range(1, days + 1))
+
+
+def _blocks(markdown: str) -> list[tuple[int | None, str]]:
+    """The plan in pieces: a number for each day, None for what stands before and after them."""
+    pieces: list[tuple[int | None, list[str]]] = [(None, [])]
+    for line in markdown.splitlines():
+        match = DAY_HEADING.match(line)
+        if match:
+            pieces.append((int(match[1] or match[2]), []))
+        elif pieces[-1][0] is not None and SECTION_HEADING.match(line):
+            pieces.append((None, []))
+        pieces[-1][1].append(line)
+    return [(number, "\n".join(lines).strip()) for number, lines in pieces]
+
+
+def keep_days(old: str, new: str, changed: set[int]) -> str | None:
+    """The new plan with every day that is not in `changed` copied from the old one.
+    None if the two plans do not have the same days."""
+    before, after = _blocks(old), _blocks(new)
+    days = {number: text for number, text in before if number}
+    if not days or [n for n, _ in before if n] != [n for n, _ in after if n]:
+        return None
+    return "\n\n".join(text for text in (
+        days[number] if number and number not in changed else text for number, text in after) if text)

@@ -145,6 +145,8 @@ class _Record:
         failed = "".join(f'<li>{self.t("kind_" + kind)}: {self.t("still_open" if kind in data["open"] else "was_fixed")}</li>'
                          for kind in dict.fromkeys(data["failed"]) if kind)
         answers.append(("ask_failed", f"<ul>{failed}</ul>" if failed else self.t("failed_none")))
+        if data.get("changed_days"):
+            answers.append(("ask_days", self.t("days_kept", days=", ".join(map(str, data["changed_days"])))))
         answers.append(("ask_approval", self.t("approval_plan" if team else "approval_change")))
         return self.layer("white", '<dl class="log-answers">' + "".join(
             f"<div><dt>{self.t(key)}</dt><dd>{answer}</dd></div>" for key, answer in answers) + "</dl>")
@@ -184,16 +186,47 @@ class _Record:
         return self.gray(team) + (self.white(team) + self.quality() if self.audit else "")
 
 
+def status(steps: list[dict], language: str) -> str:
+    """What was checked, in one line for the traveler: no agents, no tools."""
+    audits = [step["data"] for step in steps if step["node"] == "audit"]
+    if not audits:
+        return ""
+    def t(key: str, **values) -> str:
+        return html.escape(translate(language, key, **values))
+
+    # A change does not look everything up again. What it left out still holds.
+    looked = next((data for data in reversed(audits) if data["asked"]), None)
+    budget = next((data for data in reversed(audits) if "budget" in data["quality"]), None)
+    good, bad = [], []
+    if budget and budget["quality"]["budget"]:
+        good.append(t("status_budget"))
+    if looked:
+        good.append(t("status_places", found=looked["found"], asked=looked["asked"]))
+        unknown = looked["asked"] - looked["hours"]
+        if unknown > 0:
+            bad.append(t("status_hours" if looked["hours"] else "status_no_hours", count=unknown))
+        else:
+            good.append(t("status_all_hours"))
+    problems = set(audits[-1]["open"]) | (set(looked["open"]) & {"closed", "far", "no_food", "unknown_place"} if looked else set())
+    bad += [t("quality_route_bad" if kind == "far" else "kind_" + kind) for kind in sorted(problems)]
+    if audits[-1]["broken"]:
+        bad.append(t("status_broken"))
+    return ('<ul class="plan-status">' + "".join(f"<li>{text}</li>" for text in good)
+            + "".join(f'<li class="open">{text}</li>' for text in bad) + "</ul>")
+
+
 def render(steps: list[dict], language: str) -> str:
     """The whole record, or nothing for a plan that has none."""
     steps = [step for step in steps if step["node"] in ("tool", "audit") or "at" in step]  # not those of an older version
     first = [step for step in steps if not step.get("change")]
-    parts = []
+    parts, facts, team = [], "", False
     if any("at" in step and step["node"] != "tool" for step in first):
         record = _Record(first, language)
         team = any(run["node"] == "coordinator" for run in record.runs)
         agents = len({run["node"] for run in record.runs} & set(TEAM))
-        parts.append(f'<h2>{record.t("log_title" if team else "trace_title")}</h2><p class="log-lede">'
+        quality = record.audit["quality"].values() if record.audit else []
+        facts = record.t("log_facts", agents=agents if team else 1, tools=len(record.tools), passed=sum(quality), asked=len(quality))
+        parts.append('<p class="log-lede">'
                      f'{record.t("log_summary", agents=agents) if team else record.t("log_single")}</p>' + record.layers(team))
     for number in sorted({step["change"] for step in steps if step.get("change")}):
         change = [step for step in steps if step.get("change") == number]
@@ -201,4 +234,5 @@ def render(steps: list[dict], language: str) -> str:
         name = f"“{request}”" if len(request) <= MAX_REQUEST else translate(language, "log_friends")
         parts.append(f'<details class="log-change"><summary>{record.t("log_change", request=name)}</summary>'
                      f'<p class="log-lede">{record.t("log_single")}</p>{record.layers()}</details>')
-    return f'<section class="agent-log">{"".join(parts)}</section>' if parts else ""
+    return (f'<section class="agent-log"><details class="log-all"><summary><b>{translate(language, "log_title" if team else "log_title_single")}</b>'
+            f'<span>{facts}</span></summary>{"".join(parts)}</details></section>') if parts else ""

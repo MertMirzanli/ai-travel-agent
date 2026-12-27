@@ -25,10 +25,11 @@ from conversations import load_messages, save_messages
 from destination_tips import get_entries
 from memory_store import recall_recent_trips, remember_trip, update_trip_plan
 from plan_check import CHECK, NO_PROBLEMS, as_message, find_problems, venues_named
-from plan_view import return_date, split_plan
+from plan_view import keep_days, named_days, return_date, split_plan
 from rate_limit import PerMinute
 from ticket_prices import cheapest_return
 from travel_guide import guide_url
+from venues import plain
 
 load_dotenv()
 
@@ -339,7 +340,8 @@ def _check_plan(state: dict, problems_of: Callable, on_event: EventCallback) -> 
 
 
 def _build_graph(llm_with_tools, call_tool: Callable, on_event: EventCallback = _ignore_event,
-                 problems_of: Callable[[str, list], list[str]] = lambda plan, messages: []):
+                 problems_of: Callable[[str, list], list[str]] = lambda plan, messages: [],
+                 keep: Callable[[str, list], tuple[str, set[int]]] | None = None):
     async def call_model(state: AgentState):
         on_event("model", "")
         t0 = time.monotonic()
@@ -367,6 +369,11 @@ def _build_graph(llm_with_tools, call_tool: Callable, on_event: EventCallback = 
                 "detail": f"{len(_extract_text(response.content))} characters generated", **_usage([response], MODEL),
                 "at": t0, "elapsed_s": elapsed,
             }
+            if keep:
+                plan, changed = keep(_extract_text(response.content), state["messages"])
+                if changed:
+                    response = response.model_copy(update={"content": plan})
+                    step["changed_days"] = sorted(changed)
         return {"messages": [response], "steps": [step]}
 
     async def call_tools(state: AgentState):
@@ -497,7 +504,8 @@ def _chat(model: str, tools: list[dict], backup: str | None = None, timeout: int
 
 async def _run_agent_turn(thread_id: str, new_messages: list,
                           on_event: EventCallback = _ignore_event, fixed_args: dict | None = None,
-                          days: int | None = None, brief: str = "", language: str = "en") -> dict:
+                          days: int | None = None, brief: str = "", language: str = "en",
+                          keep: Callable[[str, list], tuple[str, set[int]]] | None = None) -> dict:
     """Runs one turn for this thread. With a `brief`, which only a new trip has, the team of
     agents in team.py plans it; everything else is up to the single agent. The checkpointer is
     reused across calls for the same thread_id, so new_messages are appended
@@ -518,7 +526,7 @@ async def _run_agent_turn(thread_id: str, new_messages: list,
             graph = team.build_graph(team.make_models(tools), mcp_client.call_tool, on_event, problems_of,
                                      language, lessons.load())
         else:
-            graph = _build_graph(_chat(MODEL, tools, BACKUP_MODEL), mcp_client.call_tool, on_event, problems_of)
+            graph = _build_graph(_chat(MODEL, tools, BACKUP_MODEL), mcp_client.call_tool, on_event, problems_of, keep)
         compiled = graph.compile(checkpointer=_get_checkpointer(thread_id))
 
         config = {"configurable": {"thread_id": thread_id}, "recursion_limit": RECURSION_LIMIT}
@@ -676,6 +684,26 @@ def generate_travel_plan(destination: str, days: int, budget: float,
     return result
 
 
+def _keep_other_days(trip: dict, request: str) -> Callable[[str, list], tuple[str, set[int]]] | None:
+    """For a change that names its days ("make day 2 calmer"). The model is asked to leave the
+    others alone; this makes sure of it, by copying them from the plan the traveler has seen."""
+    named = named_days(request, len(split_plan(trip["plan"]).days))
+    if not named:
+        return None
+    day_of = {plain(place["name"]): place["day"] for place in trip.get("places") or []}
+
+    def keep(plan: str, messages: list) -> tuple[str, set[int]]:
+        # A sight that moved to a named day has to leave the day it came from.
+        this_turn = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage) and m.name != CHECK), default=0)
+        now = _located_places(messages[this_turn:]) or []
+        changed = named | {day_of[plain(place["name"])] for place in now
+                           if place["day"] in named and plain(place["name"]) in day_of}
+        kept = keep_days(trip["plan"], plan, changed)
+        return (plan, set()) if kept is None else (kept, changed)
+
+    return keep
+
+
 def refine_travel_plan(thread_id: str, feedback: str, trip: dict, user_id: str = "",
                        language: str = "en",
                        on_event: EventCallback = _ignore_event) -> AgentRunResult:
@@ -699,11 +727,17 @@ def refine_travel_plan(thread_id: str, feedback: str, trip: dict, user_id: str =
     )))
     start = trip.get("start_date")
     state = asyncio.run(_run_agent_turn(
-        thread_id, messages, on_event, {"find_venues": {"start_date": start.isoformat() if start else None}}))
+        thread_id, messages, on_event, {"find_venues": {"start_date": start.isoformat() if start else None}},
+        keep=_keep_other_days(trip, feedback)))
+    places = _located_places(state["messages"])
+    changed = next((step["changed_days"] for step in reversed(state["steps"]) if step.get("changed_days")), None)
+    if changed and places is not None and trip.get("places"):
+        places = sorted([place for place in places if place["day"] in changed]
+                        + [place for place in trip["places"] if place["day"] not in changed], key=lambda place: place["day"])
     result = AgentRunResult(
         plan=_with_source(_final_plan(state), state["messages"], language, trip.get("plan", "")),
         steps=state["steps"] + audit.review(_final_plan(state), state["messages"], state["steps"]),
-        places=_located_places(state["messages"]), trip_id=trip.get("id"),
+        places=places, trip_id=trip.get("id"),
     )
     result.days = len(split_plan(result.plan).days) or None
     if result.trip_id:

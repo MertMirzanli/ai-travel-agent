@@ -331,9 +331,25 @@ def test_the_record_keeps_the_team_when_the_plan_is_changed():
     change = [{"node": "agent", "detail": "9 characters", "at": 6.0, "elapsed_s": 2.0, "model": "m", "tokens_in": 1, "tokens_out": 1}]
     change += audit.review(PLAN, [HumanMessage("Trip"), HumanMessage("Change")], change)
     page = agent_log.render(agent_log.add_change(agent_log.add_change(steps, change, "Calmer <day> 2"), change, "x" * 500), "tr")
-    assert page.index("Bu geziyi planlayan agent ekibi") < page.index("Calmer &lt;day&gt; 2") < page.index("arkadaşlarının cevapları")
+    assert page.index("Agent ekibi nasıl çalıştı?") < page.index("Calmer &lt;day&gt; 2") < page.index("arkadaşlarının cevapları")
     assert page.count("Plan, sen istediğin için değiştirildi") == 2 and page.count("<b>2/2</b>") == 2  # only what was measured counts
     assert agent_log.render([], "en") == "" == agent_log.render([{"node": "agent", "title": "old", "detail": "", "elapsed_s": 1}], "en")
+
+
+def test_the_traveler_gets_one_line_and_the_record_stays_folded():
+    steps, messages = _looked_up()
+    steps += audit.review(PLAN, messages, steps, 1)
+    line = agent_log.status(steps, "tr")
+    assert "Bütçe kontrol edildi" in line and "2 duraktan 2 tanesi haritada doğrulandı" in line
+    assert '<li class="open">Açılış saatleri doğrulanamadı' in line and "agent" not in line.casefold()
+    page = agent_log.render(steps, "tr")
+    assert page.startswith('<section class="agent-log"><details class="log-all"><summary>') and "3 araç çağrısı, 6 kontrolden 5 tanesi geçti" in page
+    # A change that looks nothing up keeps what was found before.
+    change = [{"node": "agent", "detail": "", "at": 6.0, "elapsed_s": 2.0, "changed_days": [2]}]
+    change += audit.review(PLAN, [HumanMessage("Trip"), HumanMessage("Change")], change)
+    both = agent_log.add_change(steps, change, "Calmer day 2")
+    assert agent_log.status(both, "tr") == line and "Değişen gün: 2." in agent_log.render(both, "tr")
+    assert agent_log.status([], "tr") == ""
 
 
 def test_every_reason_and_problem_has_a_text():

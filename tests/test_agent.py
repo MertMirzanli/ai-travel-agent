@@ -37,7 +37,7 @@ import ticket_prices
 import travel_guide
 import venues
 from plan_check import find_problems
-from plan_view import day_slots, localize_plan, read_budget, return_date, split_plan, split_sections, split_title
+from plan_view import day_slots, keep_days, localize_plan, named_days, read_budget, return_date, split_plan, split_sections, split_title
 from trip_book import book_pages
 
 
@@ -1099,3 +1099,63 @@ def test_a_wrong_title_is_only_replaced_by_one_with_all_its_words(monkeypatch):
     monkeypatch.setattr(mcp_server.requests, "get", fake_get)
     assert mcp_server._search_wikipedia("Astronomical Clock", "Prague") == ("Prague astronomical clock", (50.1, 14.4))
     assert mcp_server._search_wikipedia("Prague Beer Museum", "Prague") is None
+
+
+@pytest.mark.parametrize("request_, days", [
+    ("2. günü daha sakin yap", {2}), ("İkinci günü daha sakin yap", {2}), ("2 ve 3. günleri değiştir", {2, 3}),
+    ("2. ve 4. gün daha az yürüyelim", {2, 4}), ("2'nci güne müze ekle", {2}), ("son günü boş bırak", {5}), ("ilk gün geç kalkalım", {1}),
+    ("Make day 2 more relaxed", {2}), ("days 2-4 with fewer museums", {2, 3, 4}), ("the second and last day", {2, 5}), ("more food on the 3rd day", {3}),
+    ("2. günü sakinleştir, diğer günler aynı kalsın", {2}), ("Diğer günlere dokunmadan 3. güne müze ekle", {3}),
+    ("Keep the other days the same, but make day 2 calmer", {2}), ("Don't change the other days, make day 4 calmer", {4}),
+    # may concern the whole trip, so nothing is held back
+    ("daha ucuz yap", set()), ("otel hariç 100 € azalt", set()), ("3 güne indir", set()), ("make it 3 days", set()), ("add 2 days", set()),
+    ("2. gün hariç her şeyi değiştir", set()), ("2. güne dokunma, daha çok müze olsun", set()), ("change everything except day 2", set()),
+    ("ilk iki günü sakin yap, 4. güne müze ekle", set()), ("2. günü sakinleştir ve diğer günleri de değiştir", set()),
+    ("2. günü değiştir ve daha ucuz otel bul", set()), ("9. günü değiştir", set()), ("Notes\n- \"2. gün yorucu\"", set()),
+])
+def test_the_days_a_request_names(request_, days):
+    assert named_days(request_, 5) == days
+
+
+THREE_DAYS = "# Trip\nOld.\n\n## Day 1: A\n- old one\n\n## Day 2: B\n- old two\n\n## Day 3: C\n- old three\n\n## Budget\nold sums"
+
+
+def test_the_days_nobody_asked_about_are_copied_from_the_old_plan():
+    new = THREE_DAYS.replace("old", "new").replace("Old", "New").replace("Day 3: C", "Day 3: Changed")
+    kept = keep_days(THREE_DAYS, new, {2})
+    assert kept == THREE_DAYS.replace("Old", "New").replace("old two", "new two").replace("old sums", "new sums")
+    assert keep_days(THREE_DAYS, new, {1, 2, 3}) == new
+    assert keep_days(THREE_DAYS, new.split("## Day 3")[0], {2}) is None  # another number of days
+
+
+def test_changing_one_day_leaves_the_others_and_their_sights_alone(monkeypatch):
+    monkeypatch.setenv("GOOGLE_API_KEY", "test")
+    new = THREE_DAYS.replace("old", "new")
+
+    def sight(day, name):
+        return {"day": day, "name": name, "lat": 1.0, "lon": 1.0}
+
+    def change(found):
+        lookup = ToolMessage(json.dumps({"found": found, "not_found": []}), name="locate_places", tool_call_id="1")
+
+        async def turn(thread_id, messages, on_event=None, fixed_args=None, keep=None):
+            class FakeLLM:
+                async def ainvoke(self, messages):
+                    return AIMessage(content=new)
+            graph = agent._build_graph(FakeLLM(), None, keep=keep).compile()
+            return await graph.ainvoke({"messages": [*messages, lookup], "steps": [], "fixed_args": {}, "draft": None})
+
+        monkeypatch.setattr(agent, "_run_agent_turn", turn)
+        trip = {"plan": THREE_DAYS, "places": [sight(1, "Tower"), sight(2, "Café"), sight(3, "Bridge")], "start_date": None,
+                "origin": "Istanbul", "destination": "Rome", "days": 3, "travelers": 1, "budget": 600, "currency": "EUR",
+                "interests": [], "travel_style": "Budget"}
+        result = agent.refine_travel_plan("thread", "Make day 2 calmer", trip)
+        return result, [(place["day"], place["name"]) for place in result.places]
+
+    result, places = change([sight(1, "Other"), sight(2, "Park"), sight(3, "Bridge")])
+    assert result.plan == THREE_DAYS.replace("old two", "new two").replace("old sums", "new sums")
+    assert places == [(1, "Tower"), (2, "Park"), (3, "Bridge")]
+    assert result.steps[-1]["data"]["changed_days"] == [2]
+    # A sight that moves to day 2 leaves the day it came from.
+    result, places = change([sight(1, "Other"), sight(2, "Bridge"), sight(3, "Park")])
+    assert "old one" in result.plan and "new three" in result.plan and places == [(1, "Tower"), (2, "Bridge"), (3, "Park")]

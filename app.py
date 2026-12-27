@@ -35,6 +35,7 @@ from plan_view import (
 )
 from sharing import read_share_token, share_token
 from trip_book import book_pages
+from venues import plain
 
 logger = logging.getLogger(__name__)
 
@@ -1062,6 +1063,20 @@ def budget_sums(budget: Budget, trip: dict) -> list[tuple[str, float, str]]:
     return [*sums, ("sum_left", left, "") if left >= 0 else ("sum_over", -left, "over")]
 
 
+def cost_strip(budget: Budget, trip: dict) -> None:
+    """The cost before anything else, in one place."""
+    total, *others = budget_sums(budget, trip)
+    facts = [(t("cost_total"), money(total[1], trip["currency"]), "")]
+    facts += [(t(key), money(amount, trip["currency"]), kind) for key, amount, kind in others]
+    facts.append((t("log_duration"), t("duration_value", days=trip["days"], nights=trip["days"] - 1) if trip["days"] > 1 else t("day_trip"), ""))
+    # Only the way there makes this row more than bus tickets, so not for a trip in the traveler's own city.
+    journey = trip["origin"] and plain(trip["origin"]) != plain(trip["destination"]) and any(
+        name.casefold() in ("transport", "ulaşım") and amount for name, _, amount in budget.items)
+    markup('<div class="cost">' + "".join(
+        f'<div class="{kind}"><span>{label}</span><b>{value}</b></div>' for label, value, kind in facts)
+        + f'<p>{t("cost_with_journey") + " " if journey else ""}{t("cost_estimate")}</p></div>')
+
+
 def budget_section(budget: Budget, trip: dict) -> None:
     """The plan's budget table as bars. The sums are worked out here, so they
     are right even when the agent copied one wrong."""
@@ -1169,12 +1184,20 @@ def plan_page(trip: dict) -> None:
             markup(f'<p class="lede">{t("shared_note_ask" if asks else "shared_note")}</p>')
         elif user_id and not trip["saved"]:
             st.warning(t("not_saved"))
+        for budget in filter(None, budgets):
+            cost_strip(budget, trip)
         total = sum(budget_total(budget) for budget in budgets if budget)
         if total > trip["budget"]:
-            hint = "" if trip.get("sample") or trip.get("shared") else f'<p>{t("over_budget_hint")}</p>'
-            markup('<div class="overrun"><b>' + t(
-                "over_budget", total=money(total, trip["currency"]), budget=money(trip["budget"], trip["currency"])
-            ) + f"</b>{hint}</div>")
+            mine = not (trip.get("sample") or trip.get("shared"))
+            with st.container(key="overrun"):
+                markup("<b>" + t(
+                    "over_budget", total=money(total, trip["currency"]), budget=money(trip["budget"], trip["currency"])
+                ) + "</b>" + (f'<p>{t("over_budget_hint")}</p>' if mine else ""))
+                if mine and st.button(t("cheaper"), type="primary") and change_plan(
+                        trip, t("cheaper_request", budget=money(trip["budget"], trip["currency"]))):
+                    st.rerun()
+        if state.get("agent_steps"):
+            markup(agent_log.status(state.agent_steps, state.lang))
 
         main, side = st.columns([2, 1], gap="large")
         with main:

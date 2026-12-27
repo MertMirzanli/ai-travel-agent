@@ -131,9 +131,17 @@ STRINGS: dict[str, tuple[str, str]] = {
         "Bu gezi bütçene sığmıyor. Gerçekçi tahmin: {total}. Senin bütçen: {budget}.",
     ),
     "over_budget_hint": (
-        "Try fewer days, another date or a closer place, or type \"make it cheaper\" in the box above.",
-        "Gün sayısını azaltmayı, başka tarih veya daha yakın bir yer seçmeyi ya da yukarıdaki kutuya \"daha ucuz yap\" yazmayı dene.",
+        "The agent can look for a cheaper version. Fewer days, another date or a closer place help too.",
+        "Agent daha ucuz bir hâlini arayabilir. Gün sayısını azaltmak, başka tarih ya da daha yakın bir yer seçmek de işe yarar.",
     ),
+    "cheaper": ("Make it cheaper", "Daha ucuz yap"),
+    "cheaper_request": (
+        "Make the trip cheaper. My budget is {budget}. Choose cheaper options, do not just lower the prices.",
+        "Geziyi daha ucuz yap. Bütçem {budget}. Daha ucuz seçenekler bul, fiyatları olduğundan düşük gösterme.",
+    ),
+    "cost_total": ("Estimated total", "Tahmini toplam"),
+    "cost_with_journey": ("Includes the journey there and back.", "Gidiş dönüş yol dahil."),
+    "cost_estimate": ("All prices are estimates, none is confirmed.", "Bütün fiyatlar tahmin, hiçbiri teyitli değil."),
     "unknown_destination": (
         "We couldn't find a place called \"{place}\". Check the spelling, or add the country.",
         "\"{place}\" adında bir yer bulamadık. Yazımını kontrol et ya da ülkesini de ekle.",
@@ -276,8 +284,26 @@ STRINGS: dict[str, tuple[str, str]] = {
     "refine_hint": ('Change something, e.g. "Make day 2 more relaxed"', 'Neyi değiştireyim? Örn. "2. günü daha sakin yap"'),
     "refine_button": ("Change plan", "Planı değiştir"),
     "refine_empty": ("Type what you'd like to change first.", "Önce neyi değiştirmek istediğini yaz."),
-    "trace_title": ("Agent trace", "Agent kaydı"),
-    "log_title": ("The team that planned this trip", "Bu geziyi planlayan agent ekibi"),
+    "status_budget": ("Budget checked", "Bütçe kontrol edildi"),
+    "status_places": ("{found} of {asked} sights confirmed on the map", "{asked} duraktan {found} tanesi haritada doğrulandı"),
+    "status_all_hours": ("Opening days of all sights checked", "Bütün durakların açık olduğu günler kontrol edildi"),
+    "status_hours": (
+        "Opening hours of {count} sights could not be confirmed, check them before you go",
+        "{count} durağın açılış saati doğrulanamadı, gitmeden önce bak",
+    ),
+    "status_no_hours": ("Opening hours could not be confirmed, check them before you go", "Açılış saatleri doğrulanamadı, gitmeden önce bak"),
+    "status_broken": ("One source of information did not answer", "Bir bilgi kaynağı cevap vermedi"),
+    "log_title": ("How did the agent team work?", "Agent ekibi nasıl çalıştı?"),
+    "log_title_single": ("How did the agent work?", "Agent nasıl çalıştı?"),
+    "log_facts": (
+        "{agents} agents, {tools} tool calls, {passed} of {asked} checks passed",
+        "{agents} agent, {tools} araç çağrısı, {asked} kontrolden {passed} tanesi geçti",
+    ),
+    "ask_days": ("Were other days changed?", "Diğer günler değişti mi?"),
+    "days_kept": (
+        "No. The change is about day {days}. Code copied all other days from the plan you had.",
+        "Hayır. Değişen gün: {days}. Diğer günleri kod, önceki plandan aynen aldı.",
+    ),
     "log_summary": (
         "{agents} AI agents shared the work. Below: what they did, why, and how good the result is.",
         "{agents} yapay zekâ agent'ı işi paylaştı. Aşağıda ne yaptıkları, neden yaptıkları ve sonucun kalitesi var.",
