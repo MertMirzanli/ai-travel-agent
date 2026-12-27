@@ -274,6 +274,27 @@ STRINGS: dict[str, tuple[str, str]] = {
         "The AI guessed these costs. Check real prices before you book.",
         "Bu tutarları yapay zekâ tahmin etti. Rezervasyondan önce gerçek fiyatlara bak.",
     ),
+    "stop_open": ("Open {hours}", "Açık: {hours}"),
+    "stop_all_day": ("Open all day", "Bütün gün açık"),
+    "stop_closed": ("Looks closed on this date", "Bu tarihte kapalı görünüyor"),
+    "stop_unknown": ("Opening hours not found", "Açılış saati bulunamadı"),
+    "stop_no_date": ("Opening hours depend on your date", "Açılış saati tarihe göre değişir"),
+    "stop_checked": ("checked {date}", "son kontrol {date}"),
+    "stop_fee": ("entrance {fee}", "giriş {fee}"),
+    "stop_fee_yes": ("entrance fee", "giriş ücretli"),
+    "stop_fee_no": ("free entrance", "giriş ücretsiz"),
+    "stop_website": ("Website", "Web sitesi"),
+    "way_foot": ("{minutes} min on foot ({km} km)", "Yürüyerek {minutes} dk ({km} km)"),
+    "way_car": ("{minutes} min by car without traffic ({km} km)", "Arabayla trafiksiz {minutes} dk ({km} km)"),
+    "day_forecast": ("Forecast: {low} to {high} °C, {rain}% chance of rain", "Hava tahmini: {low} ile {high} derece arası, yağış ihtimali %{rain}"),
+    "map_data": (
+        'Hours and travel times: <a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap contributors</a>, '
+        'routes by FOSSGIS. Holidays can differ, check the website before you go. '
+        '<a href="https://www.openstreetmap.org/fixthemap" target="_blank">Fix the map</a>',
+        'Saatler ve yol süreleri: <a href="https://www.openstreetmap.org/copyright" target="_blank">© OpenStreetMap katkıcıları</a>, '
+        'yol hesabı FOSSGIS. Tatil günlerinde değişebilir, gitmeden önce web sitesine bak. '
+        '<a href="https://www.openstreetmap.org/fixthemap" target="_blank">Haritadaki hatayı düzelt</a>',
+    ),
     "weather_title": ("Usually {low} to {high} °C in {month}", "{month} genelde {low} ile {high} derece arası"),
     "weather_text": (
         "Average of {years}, with about {rain} mm of rain a day. This is not a forecast.",

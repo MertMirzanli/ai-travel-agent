@@ -8,6 +8,7 @@ import re
 import threading
 import time
 import unicodedata
+from collections.abc import Callable
 
 import requests
 
@@ -177,8 +178,10 @@ def _short(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
 
 
-def for_days(listings: list[dict], sights: list[dict], start: datetime.date | None) -> list[dict]:
-    """Per day of the trip: what the sights' opening hours say, and places to eat near them that are open."""
+def for_days(listings: list[dict], sights: list[dict], start: datetime.date | None,
+             hours_of: Callable[[str, datetime.date], str | None] = lambda name, date: None) -> list[dict]:
+    """Per day of the trip: what the sights' opening hours say, and places to eat near them that are open.
+    `hours_of` knows the hours of a sight on a date ("" when closed), or None; then the guide is asked."""
     days, used = [], set()
     for number in sorted({sight["day"] for sight in sights}):
         date = start + datetime.timedelta(days=number - 1) if start else None
@@ -187,7 +190,10 @@ def for_days(listings: list[dict], sights: list[dict], start: datetime.date | No
         hours = []
         for sight in here:
             listing = find(listings, sight["name"])
-            if listing and listing["hours"]:
+            known = hours_of(sight["name"], date) if date else None
+            if known is not None:
+                hours.append({"name": sight["name"], "hours": known or "closed on this date", "closed": not known})
+            elif listing and listing["hours"]:
                 closed = weekday is not None and is_closed(listing["hours"], weekday)
                 hours.append({"name": sight["name"], "hours": _short(listing["hours"], 120), "closed": closed})
         near = []

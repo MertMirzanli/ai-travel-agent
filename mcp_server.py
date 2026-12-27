@@ -4,6 +4,7 @@ import math
 import requests
 from mcp.server import MCPServer
 
+import sight_facts
 import travel_guide
 import venues
 from venues import distance_km as _distance_km
@@ -373,7 +374,15 @@ def find_venues(destination: str, places: list[str], days: list[int], start_date
         return {"error": f"Could not look up places to eat: {type(exc).__name__}"}
     sights = [{"day": day, "name": located[name][0], "lat": located[name][1][0], "lon": located[name][1][1]}
               for name, day in wanted if located.get(name, (name, None))[1]]
-    result = {"days": venues.for_days(listings, sights, start)}
+    try:
+        facts = sight_facts.sight_facts(sights, WIKIPEDIA_HEADERS) if start else {}
+    except (requests.RequestException, KeyError, ValueError):
+        facts = {}  # the guide knows some hours too
+
+    def hours_of(name: str, date: datetime.date) -> str | None:
+        return sight_facts.hours_on(facts[name]["hours"], date) if name in facts and facts[name]["hours"] else None
+
+    result = {"days": venues.for_days(listings, sights, start, hours_of)}
     if any(sight["closed"] for day in result["days"] for sight in day["opening_hours"]):
         result["what_to_do"] = (
             "Some sights are closed on their day. Swap them with sights of another day or replace them, and call "
