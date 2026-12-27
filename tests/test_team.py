@@ -350,6 +350,12 @@ def test_the_traveler_gets_one_line_and_the_record_stays_folded():
     both = agent_log.add_change(steps, change, "Calmer day 2")
     assert agent_log.status(both, "tr") == line and "Değişen gün: 2." in agent_log.render(both, "tr")
     assert agent_log.status([], "tr") == ""
+    # A plan made by the version before is still open in somebody's browser after an update.
+    for step in steps:
+        if step["node"] == "audit":
+            step["data"] = {key: value for key, value in step["data"].items() if key not in ("hours", "changed_days")}
+    old = agent_log.status(steps, "tr")
+    assert "Bütçe kontrol edildi" in old and "çılış" not in old and agent_log.render(steps, "tr")
 
 
 def test_every_reason_and_problem_has_a_text():
