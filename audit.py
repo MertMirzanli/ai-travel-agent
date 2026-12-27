@@ -72,6 +72,8 @@ def _review(plan: str, messages: list[AnyMessage], steps: list[dict], days: int 
         "days": len(split_plan(plan).days),
         "found": len(lookups[-1]["found"]) if lookups else 0,
         "asked": sum(len(lookups[-1].get(key, [])) for key in ("found", "not_found", "exists_but_not_on_the_map")) if lookups else 0,
+        "hours": len({sight["name"] for day in venues[-1].get("days", []) for sight in day["opening_hours"]}) if venues else 0,
+        "changed_days": next((step["changed_days"] for step in reversed(steps) if step.get("changed_days")), None),
         "longest_km": _longest(lookups[-1]["found"]) if lookups else None,
         "broken": broken,
         "quality": {"ran": not broken, **{name: not (kinds & wrong) for name, wrong in CHECKS.items() if measured[name]},

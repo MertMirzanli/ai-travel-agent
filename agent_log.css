@@ -2,7 +2,12 @@
 .agent-log { margin: 2.4rem 0 1rem; --box: #E4E7E6; --edge: #C9CFCC; color: var(--ink); }
 .agent-log :is(h2, h3, p, dl, dd) { margin: 0; padding: 0; }
 .agent-log :is(h2, h3) { font-family: 'Young Serif', Georgia, serif; font-weight: 400; }
-.agent-log h2 { font-size: 2rem; line-height: 1.15; }
+.log-all { border: 1px solid var(--edge); border-radius: 12px; padding: 0 1.4rem; }
+.log-all[open] { padding-bottom: .4rem; }
+.log-all > summary { padding: 1.1rem 0; cursor: pointer; line-height: 1.35; }
+.log-all > summary b { font: 400 1.4rem/1.3 'Young Serif', Georgia, serif; margin-right: 1rem; }
+.log-all > summary span { color: var(--soft); }
+.log-all > summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 8px; }
 .agent-log h3 { font-size: 1.4rem; line-height: 1.3; }
 .log-layer { border: 1px solid var(--edge); border-radius: 12px; padding: 1.4rem; margin-bottom: 1rem; }
 .log-layer.gray { background: var(--box); }
@@ -66,5 +71,6 @@
   .log-part { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
   .log-answers > div, .quality .log-answers > div, .log-score { grid-template-columns: minmax(0, 1fr); }
   .log-layer { padding: 1rem; }
+  .log-all { padding: 0 .8rem; }
   .log-tool dl { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
 }
