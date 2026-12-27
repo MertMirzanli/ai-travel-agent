@@ -20,7 +20,7 @@ from cities import city_suggestions
 from destination_tips import MAX_PHOTO_BYTES, add_entry, get_entries, save_photo
 from i18n import format_date, format_day, format_range, in_month, option_label, translate
 from links import booking_hotels_link, google_flights_link, map_link
-from mcp_server import get_climate_normals
+from mcp_server import WIKIPEDIA_HEADERS, get_climate_normals
 from memory_store import (
     GUEST, all_known_destinations, claim_trips, delete_trip, get_trip, has_planned_trip, recall_all_trips, remember_trip,
 )
@@ -34,6 +34,7 @@ from plan_view import (
     Budget, day_label, day_slots, localize_plan, read_budget, return_date, split_plan, split_sections, split_title,
 )
 from sharing import read_share_token, share_token
+from sight_facts import FORECAST_DAYS, get_route_duration, get_weather_forecast, hours_on, sight_facts
 from trip_book import book_pages
 from venues import plain
 
@@ -342,6 +343,12 @@ def _cached_lookup(kind: str, key: tuple) -> dict:
     if kind == "intros":
         language, *titles = key
         return article_intros(titles, language)
+    if kind == "facts":
+        return sight_facts([dict(zip(("day", "name", "lat", "lon"), place)) for place in key], WIKIPEDIA_HEADERS)
+    if kind == "ways":
+        return get_route_duration([dict(zip(("day", "name", "lat", "lon"), place)) for place in key], WIKIPEDIA_HEADERS)
+    if kind == "forecast":
+        return get_weather_forecast(*key[1:])
     destination, month = key
     city = lookup("cities", (destination,)).get(destination)  # already looked up for the cover photo
     weather = get_climate_normals(city["name"] if city else english_titles([destination])[destination], month)
@@ -1027,7 +1034,49 @@ def booking_section(trip: dict, undecided: bool = False) -> None:
     markup(f'<p class="note">{t("book_note")}</p>')
 
 
-def day_card(trip: dict, number: int, title: str, body: str, photo: dict | None, sight: str) -> None:
+def day_stops(trip: dict, number: int, names: dict) -> str:
+    """The sights of a day with their hours on that date and the way from one to the next. What
+    no source knows is said, not guessed."""
+    key = tuple((place["day"], place["name"], place["lat"], place["lon"]) for place in trip["places"])
+    facts, ways = lookup("facts", key), lookup("ways", key)
+    date = trip["start_date"] + datetime.timedelta(days=number - 1) if trip["start_date"] else None
+    rows = []
+    for i, place in enumerate(trip["places"]):
+        if place["day"] != number:
+            continue
+        fact = facts.get(place["name"], {})
+        hours = hours_on(fact["hours"], date) if fact.get("hours") and date else None
+        if hours:
+            about = [t("stop_all_day") if hours == "00:00-24:00" else t("stop_open", hours=hours.replace("-", "–").replace(",", ", "))]
+        elif hours == "":
+            about = [f'<strong>{t("stop_closed")}</strong>']
+        else:
+            about = [t("stop_unknown" if date else "stop_no_date")]
+        if hours is not None and fact["checked"]:
+            about.append(t("stop_checked", date="{1}.{0}".format(*fact["checked"].split("-"))))
+        if fact.get("fee"):
+            about.append(t("stop_fee_" + fact["fee"]) if fact["fee"] in ("yes", "no") else t("stop_fee", fee=html.escape(fact["fee"])))
+        if fact.get("website"):
+            about.append(f'<a href="{html.escape(fact["website"])}" target="_blank" rel="noopener">{t("stop_website")}</a>')
+        rows.append(f'<li><b>{html.escape(names.get(place["name"], place["name"]))}</b><span>{", ".join(about)}</span></li>')
+        if i in ways:
+            km = f'{ways[i]["km"]}'
+            rows.append(f'<li class="way">{t("way_" + ways[i]["by"], minutes=ways[i]["minutes"], km=km.replace(".", ",") if state.lang == "tr" else km)}</li>')
+    return f'<ul class="stops">{"".join(rows)}</ul>' if rows and (facts or ways) else ""
+
+
+def day_forecast(trip: dict, number: int) -> str:
+    """Only for the days that a forecast reaches."""
+    today = datetime.date.today()
+    date = trip["start_date"] + datetime.timedelta(days=number - 1) if trip["start_date"] else None
+    if not date or not trip["places"] or not 0 <= (date - today).days < FORECAST_DAYS:
+        return ""
+    here = trip["places"][0]
+    day = lookup("forecast", (today.isoformat(), here["lat"], here["lon"])).get(date.isoformat())
+    return f'<p class="when">{t("day_forecast", **day)}</p>' if day else ""
+
+
+def day_card(trip: dict, number: int, title: str, body: str, photo: dict | None, sight: str, names: dict) -> None:
     label = day_label(number, state.lang)
     if photo:
         picture = f'<img src="{html.escape(photo["url"])}" alt="{html.escape(sight)}">'
@@ -1046,8 +1095,8 @@ def day_card(trip: dict, number: int, title: str, body: str, photo: dict | None,
     if stops:
         address = html.escape(map_link(stops, short_name(trip["destination"])))
         route = f'<p class="route"><a href="{address}" target="_blank">{t("map_route" if len(stops) > 1 else "map_open")}</a></p>'
-    markup(f'<div class="day"><div class="pic">{picture}</div><div class="txt"><p class="when">{when}</p>'
-           f"<h3>{md(title) or label}</h3>{text}{route}</div></div>")
+    markup(f'<div class="day"><div class="pic">{picture}</div><div class="txt"><p class="when">{when}</p>{day_forecast(trip, number)}'
+           f"<h3>{md(title) or label}</h3>{text}{day_stops(trip, number, names)}{route}</div></div>")
 
 
 def budget_total(budget: Budget) -> float:
@@ -1217,7 +1266,9 @@ def plan_page(trip: dict) -> None:
                 book_section(trip, sights, intros, hero, budgets)
             for number, day_title, body in parts.days:
                 sight = of_day.get(number, "")
-                day_card(trip, number, day_title, body, sights.get(sight), sight)
+                day_card(trip, number, day_title, body, sights.get(sight), sight, names)
+            if trip["places"] and parts.days:
+                markup(f'<p class="note">{t("map_data")}</p>')
             if own and not asks_first:
                 ask_friends(trip, names)
             if trip.get("shared"):
