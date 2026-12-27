@@ -1,0 +1,18 @@
+{
+ "outline_unknown": {
+  "kind": "outline_unknown",
+  "agent": "coordinator",
+  "lesson": "Verify that every selected location exists under its exact name before including it in the plan to ensure seamless route lookup.",
+  "runs": 3,
+  "failures": 0,
+  "version": 1
+ },
+ "outline_closed": {
+  "kind": "outline_closed",
+  "agent": "coordinator",
+  "lesson": "Always verify operating days and hours for every attraction before including it in the daily schedule to prevent routing conflicts and closures.",
+  "runs": 1,
+  "failures": 0,
+  "version": 1
+ }
+}

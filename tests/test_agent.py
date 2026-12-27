@@ -698,7 +698,7 @@ def test_locate_places_drops_results_far_from_the_destination(monkeypatch):
 
 
 def _fake_turn(plan):
-    async def run(thread_id, messages, on_event=None, fixed_args=None, days=None):
+    async def run(thread_id, messages, on_event=None, fixed_args=None, days=None, **team):
         run.messages, run.fixed_args = messages, fixed_args
         return {"messages": [*messages, agent.AIMessage(content=plan)], "steps": []}
     return run
